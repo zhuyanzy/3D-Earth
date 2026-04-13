@@ -16,13 +16,13 @@
             color: #fff;
             padding: 10px 15px;
             border-radius: 4px;
-            pointer-events: none; /* 让鼠标事件穿透 */
+            pointer-events: none;
             display: none;
             box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
             font-size: 14px;
             z-index: 10;
             backdrop-filter: blur(4px);
-            transform: translate(-50%, -150%); /* 居中并向上偏移 */
+            transform: translate(-50%, -150%);
         }
         #tooltip h3 { margin: 0 0 5px 0; font-size: 16px; color: #00ffff; }
         #tooltip p { margin: 2px 0; color: #ccc; }
@@ -33,7 +33,6 @@
             color: white; font-size: 20px; pointer-events: none; transition: opacity 0.5s;
         }
     </style>
-    <!-- 引入 Three.js 和 OrbitControls -->
     <script type="importmap">
         {
             "imports": {
@@ -55,16 +54,28 @@
         // ================= 配置与数据 =================
         const CONFIG = {
             earthRadius: 100,
-            barHeightScale: 0.015, // 人口高度缩放系数
-            minBarHeight: 0.5,
+            flagSize: 6,
             colors: {
-                ocean: 0x0a1a2f,
-                land: 0x1a3a5c, // 程序化模拟陆地色
-                lowPop: 0x00ffff,   // 青色 < 2000
-                midPop: 0xffaa00,   // 橙色 2000-3000
-                highPop: 0xff0000,  // 红色 > 3000
                 atmosphere: 0x0088ff
             }
+        };
+
+        // 国家代码映射表 (用于获取国旗图片)
+        const countryCodeMap = {
+            "印度尼西亚": "ID",
+            "孟加拉国": "BD",
+            "日本": "JP",
+            "印度": "IN",
+            "中国": "CN",
+            "埃及": "EG",
+            "菲律宾": "PH",
+            "巴西": "BR",
+            "墨西哥": "MX",
+            "巴基斯坦": "PK",
+            "土耳其": "TR",
+            "刚果金": "CD",
+            "尼日利亚": "NG",
+            "阿根廷": "AR"
         };
 
         // 真实数据：2025-2026 预估全球主要城市人口 (单位：万人)
@@ -96,7 +107,7 @@
         scene.fog = new THREE.FogExp2(0x000000, 0.002);
 
         const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
-        camera.position.set(0, 0, 280); // 初始相机位置
+        camera.position.set(0, 0, 280);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
@@ -113,74 +124,46 @@
         controls.autoRotateSpeed = 0.5;
 
         // 灯光
-        const ambientLight = new THREE.AmbientLight(0x404040, 2); // 环境光
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
         scene.add(ambientLight);
-        const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
         dirLight.position.set(100, 50, 100);
         scene.add(dirLight);
-        const pointLight = new THREE.PointLight(0x0088ff, 1.5, 300);
-        pointLight.position.set(0, 0, 0); // 地心发光
+        const pointLight = new THREE.PointLight(0x4488ff, 0.8, 300);
+        pointLight.position.set(-100, 0, 100);
         scene.add(pointLight);
 
-        // ================= 创建地球 (程序化材质) =================
-        // 使用 ShaderMaterial 模拟简单的海洋和陆地噪点，避免加载外部图片跨域问题
+        // ================= 创建地球 (使用真实地球纹理) =================
         const earthGeometry = new THREE.SphereGeometry(CONFIG.earthRadius, 64, 64);
         
-        const earthVertexShader = `
-            varying vec2 vUv;
-            varying vec3 vNormal;
-            varying vec3 vPosition;
-            void main() {
-                vUv = uv;
-                vNormal = normalize(normalMatrix * normal);
-                vPosition = position;
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        // 创建纹理加载器
+        const textureLoader = new THREE.TextureLoader();
+        
+        // 使用 NASA 的地球纹理 (高分辨率)
+        const earthTexture = textureLoader.load(
+            'https://unpkg.com/three-globe@2.24.13/example/img/earth-blue-marble.jpg',
+            function(texture) {
+                console.log('地球纹理加载成功');
+            },
+            undefined,
+            function(err) {
+                console.log('地球纹理加载失败，使用备用纹理');
             }
-        `;
+        );
+        
+        // 地球凹凸贴图
+        const bumpTexture = textureLoader.load(
+            'https://unpkg.com/three-globe@2.24.13/example/img/earth-topology.png'
+        );
 
-        const earthFragmentShader = `
-            varying vec2 vUv;
-            varying vec3 vNormal;
-            
-            // 简单的噪点函数模拟大陆轮廓
-            float random(vec2 st) {
-                return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
-            }
-            float noise(vec2 st) {
-                vec2 i = floor(st);
-                vec2 f = fract(st);
-                float a = random(i);
-                float b = random(i + vec2(1.0, 0.0));
-                float c = random(i + vec2(0.0, 1.0));
-                float d = random(i + vec2(1.0, 1.0));
-                vec2 u = f*f*(3.0-2.0*f);
-                return mix(a, b, u.x) + (c - a)* u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
-            }
-            
-            void main() {
-                // 生成多层噪点模拟地形
-                float n = noise(vUv * 4.0);
-                n += 0.5 * noise(vUv * 8.0);
-                n += 0.25 * noise(vUv * 16.0);
-                n = smoothstep(0.4, 0.6, n); // 二值化阈值
-                
-                vec3 oceanColor = vec3(0.04, 0.1, 0.18); // 深蓝
-                vec3 landColor = vec3(0.1, 0.25, 0.15);  // 暗绿
-                
-                vec3 finalColor = mix(oceanColor, landColor, n);
-                
-                // 添加边缘光照效果
-                float intensity = pow(0.6 - dot(vNormal, vec3(0, 0, 1)), 2.0);
-                finalColor += vec3(0.0, 0.3, 0.5) * intensity;
-
-                gl_FragColor = vec4(finalColor, 1.0);
-            }
-        `;
-
-        const earthMaterial = new THREE.ShaderMaterial({
-            vertexShader: earthVertexShader,
-            fragmentShader: earthFragmentShader
+        const earthMaterial = new THREE.MeshPhongMaterial({
+            map: earthTexture,
+            bumpMap: bumpTexture,
+            bumpScale: 1.5,
+            specular: new THREE.Color(0x333333),
+            shininess: 5
         });
+        
         const earth = new THREE.Mesh(earthGeometry, earthMaterial);
         scene.add(earth);
 
@@ -209,16 +192,9 @@
         scene.add(atmosphere);
 
         // ================= 核心逻辑：经纬度转 3D 坐标 =================
-        /**
-         * 将经纬度转换为 Three.js 中的向量坐标
-         * @param {number} lat 纬度 (-90 ~ 90)
-         * @param {number} lon 经度 (-180 ~ 180)
-         * @param {number} radius 球体半径
-         * @returns {THREE.Vector3}
-         */
         function latLonToVector3(lat, lon, radius) {
-            const phi = (90 - lat) * (Math.PI / 180); // 极角
-            const theta = (lon + 180) * (Math.PI / 180); // 方位角
+            const phi = (90 - lat) * (Math.PI / 180);
+            const theta = (lon + 180) * (Math.PI / 180);
 
             const x = -(radius * Math.sin(phi) * Math.cos(theta));
             const z = (radius * Math.sin(phi) * Math.sin(theta));
@@ -227,88 +203,259 @@
             return new THREE.Vector3(x, y, z);
         }
 
-        // ================= 数据可视化：生成柱状图 =================
-        const barsGroup = new THREE.Group();
-        const barMeshes = []; // 存储所有柱体用于射线检测
+        // ================= 创建国旗标记 =================
+        const flagsGroup = new THREE.Group();
+        const flagMeshes = [];
 
+        // 创建国旗纹理的函数
+        function createFlagTexture(countryCode, countryName) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 48;
+            const ctx = canvas.getContext('2d');
+            
+            // 根据国家代码绘制简单国旗图案
+            const flagColors = {
+                'CN': ['#DE2910', '#FFDE00'], // 中国 - 红底黄星
+                'US': ['#B22234', '#FFFFFF', '#3C3B6E'], // 美国
+                'JP': ['#FFFFFF', '#BC002D'], // 日本
+                'IN': ['#FF9932', '#FFFFFF', '#138808'], // 印度
+                'BR': ['#009739', '#FEDD00', '#012169'], // 巴西
+                'ID': ['#FF0000', '#FFFFFF'], // 印尼
+                'BD': ['#006A4E', '#F42A41'], // 孟加拉
+                'EG': ['#CE1126', '#FFFFFF', '#000000'], // 埃及
+                'PH': ['#0038A8', '#CE1126', '#FCD116'], // 菲律宾
+                'MX': ['#006847', '#FFFFFF', '#CE1126'], // 墨西哥
+                'PK': ['#01411C', '#FFFFFF'], // 巴基斯坦
+                'TR': ['#E30A17', '#FFFFFF'], // 土耳其
+                'CD': ['#007FFF', '#F7D618', '#CE1021'], // 刚果金
+                'NG': ['#008751', '#FFFFFF'], // 尼日利亚
+                'AR': ['#75AADB', '#FFFFFF', '#F6B40E'] // 阿根廷
+            };
+            
+            const colors = flagColors[countryCode] || ['#cccccc', '#666666'];
+            
+            // 绘制国旗背景
+            if (countryCode === 'CN') {
+                // 中国国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 48);
+                // 绘制大星
+                ctx.fillStyle = colors[1];
+                drawStar(ctx, 12, 12, 6, 5);
+                // 绘制小星
+                drawStar(ctx, 22, 6, 3, 5);
+                drawStar(ctx, 26, 11, 3, 5);
+                drawStar(ctx, 26, 18, 3, 5);
+                drawStar(ctx, 22, 23, 3, 5);
+            } else if (countryCode === 'JP') {
+                // 日本国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 48);
+                ctx.fillStyle = colors[1];
+                ctx.beginPath();
+                ctx.arc(32, 24, 14, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (countryCode === 'ID') {
+                // 印尼国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 24);
+                ctx.fillStyle = colors[1];
+                ctx.fillRect(0, 24, 64, 24);
+            } else if (countryCode === 'IN') {
+                // 印度国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 16);
+                ctx.fillStyle = colors[1];
+                ctx.fillRect(0, 16, 64, 16);
+                ctx.fillStyle = colors[2];
+                ctx.fillRect(0, 32, 64, 16);
+                // 阿育王轮
+                ctx.strokeStyle = '#000080';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(32, 24, 6, 0, Math.PI * 2);
+                ctx.stroke();
+            } else if (countryCode === 'BR') {
+                // 巴西国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 48);
+                ctx.fillStyle = colors[1];
+                ctx.beginPath();
+                ctx.moveTo(32, 8);
+                ctx.lineTo(56, 24);
+                ctx.lineTo(32, 40);
+                ctx.lineTo(8, 24);
+                ctx.closePath();
+                ctx.fill();
+            } else if (countryCode === 'BD') {
+                // 孟加拉国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 48);
+                ctx.fillStyle = colors[1];
+                ctx.beginPath();
+                ctx.arc(28, 24, 12, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (countryCode === 'EG') {
+                // 埃及国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 16);
+                ctx.fillStyle = colors[1];
+                ctx.fillRect(0, 16, 64, 16);
+                ctx.fillStyle = colors[2];
+                ctx.fillRect(0, 32, 64, 16);
+            } else if (countryCode === 'PH') {
+                // 菲律宾国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 24);
+                ctx.fillStyle = colors[1];
+                ctx.fillRect(0, 24, 64, 24);
+                ctx.fillStyle = colors[2];
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(26, 24);
+                ctx.lineTo(0, 48);
+                ctx.closePath();
+                ctx.fill();
+            } else if (countryCode === 'MX') {
+                // 墨西哥国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 21, 48);
+                ctx.fillStyle = colors[1];
+                ctx.fillRect(21, 0, 22, 48);
+                ctx.fillStyle = colors[2];
+                ctx.fillRect(43, 0, 21, 48);
+            } else if (countryCode === 'PK') {
+                // 巴基斯坦国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 48);
+                ctx.fillStyle = colors[1];
+                ctx.fillRect(0, 0, 16, 48);
+                ctx.fillStyle = colors[1];
+                ctx.beginPath();
+                ctx.arc(42, 24, 10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = colors[0];
+                ctx.beginPath();
+                ctx.arc(46, 22, 8, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (countryCode === 'TR') {
+                // 土耳其国旗
+                ctx.fillStyle = colors[0];
+                ctx.fillRect(0, 0, 64, 48);
+                ctx.fillStyle = colors[1];
+                ctx.beginPath();
+                ctx.arc(22, 24, 10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = colors[0];
+                ctx.beginPath();
+                ctx.arc(26, 24, 8, 0, Math.PI * 2);
+                ctx.fill();
+                // 星
+                ctx.fillStyle = colors[1];
+                drawStar(ctx, 38, 24, 6, 5);
+            } else {
+                // 默认渐变
+                const gradient = ctx.createLinearGradient(0, 0, 64, 48);
+                gradient.addColorStop(0, colors[0]);
+                gradient.addColorStop(1, colors[1] || colors[0]);
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, 64, 48);
+            }
+            
+            // 添加边框
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(0, 0, 64, 48);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.minFilter = THREE.LinearFilter;
+            return texture;
+        }
+        
+        function drawStar(ctx, cx, cy, outerRadius, spikes) {
+            let rot = Math.PI / 2 * 3;
+            let x = cx;
+            let y = cy;
+            let step = Math.PI / spikes;
+            let innerRadius = outerRadius / 2;
+            
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - outerRadius);
+            for (let i = 0; i < spikes; i++) {
+                x = cx + Math.cos(rot) * outerRadius;
+                y = cy + Math.sin(rot) * outerRadius;
+                ctx.lineTo(x, y);
+                rot += step;
+
+                x = cx + Math.cos(rot) * innerRadius;
+                y = cy + Math.sin(rot) * innerRadius;
+                ctx.lineTo(x, y);
+                rot += step;
+            }
+            ctx.lineTo(cx, cy - outerRadius);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // 创建城市标记
         cityData.forEach(data => {
-            // 1. 计算位置
+            const countryCode = countryCodeMap[data.country] || 'UN';
             const pos = latLonToVector3(data.lat, data.lon, CONFIG.earthRadius);
             
-            // 2. 计算高度 (基于人口)
-            const height = Math.max(CONFIG.minBarHeight, data.population * CONFIG.barHeightScale);
-            
-            // 3. 确定颜色
-            let colorHex;
-            if (data.population < 2000) colorHex = CONFIG.colors.lowPop;
-            else if (data.population < 3000) colorHex = CONFIG.colors.midPop;
-            else colorHex = CONFIG.colors.highPop;
-
-            // 4. 创建几何体 (圆柱)
-            const geometry = new THREE.CylinderGeometry(0.8, 0.8, height, 16);
-            // 调整几何体中心，使其底部贴合地球表面
-            geometry.translate(0, height / 2, 0); 
-            
-            const material = new THREE.MeshPhongMaterial({ 
-                color: colorHex,
-                emissive: colorHex,
-                emissiveIntensity: 0.4,
-                shininess: 100
+            // 创建旗帜精灵
+            const flagTexture = createFlagTexture(countryCode, data.country);
+            const flagMaterial = new THREE.SpriteMaterial({ 
+                map: flagTexture,
+                transparent: true,
+                alphaTest: 0.5
             });
             
-            const bar = new THREE.Mesh(geometry, material);
+            const flag = new THREE.Sprite(flagMaterial);
+            flag.position.copy(pos);
+            flag.position.multiplyScalar(1.08);
+            flag.scale.set(CONFIG.flagSize, CONFIG.flagSize * 0.75, 1);
             
-            // 5. 定位与旋转
-            bar.position.copy(pos);
-            bar.lookAt(new THREE.Vector3(0, 0, 0)); // 指向地心
-            bar.rotateX(Math.PI / 2); // 修正圆柱默认朝向
-            
-            // 存储自定义数据以便交互时读取
-            bar.userData = { 
-                isCity: true, 
-                name: data.city, 
-                country: data.country, 
+            // 存储数据用于交互
+            flag.userData = {
+                isCity: true,
+                name: data.city,
+                country: data.country,
                 population: data.population,
-                originalColor: colorHex
+                originalScale: new THREE.Vector3(CONFIG.flagSize, CONFIG.flagSize * 0.75, 1),
+                basePosition: pos.clone().multiplyScalar(1.08)
             };
-
-            barsGroup.add(bar);
-            barMeshes.push(bar);
+            
+            flagsGroup.add(flag);
+            flagMeshes.push(flag);
         });
 
-        scene.add(barsGroup);
+        scene.add(flagsGroup);
 
-        // ================= 交互逻辑：Raycaster & Tooltip =================
+        // ================= 交互逻辑 =================
         const raycaster = new THREE.Raycaster();
         const mouse = new THREE.Vector2();
         const tooltip = document.getElementById('tooltip');
         let hoveredObject = null;
+        let isHovering = false;
 
-        // 鼠标移动事件
         window.addEventListener('mousemove', (event) => {
-            // 归一化鼠标坐标
             mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
             mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
-            // 更新 Tooltip 位置
             if (hoveredObject) {
                 tooltip.style.left = event.clientX + 'px';
                 tooltip.style.top = event.clientY + 'px';
             }
         });
 
-        // 点击事件 (相机聚焦)
         window.addEventListener('click', () => {
             if (hoveredObject) {
-                controls.autoRotate = false; // 停止自动旋转
+                const targetPos = hoveredObject.position.clone().normalize().multiplyScalar(CONFIG.earthRadius + 80);
                 
-                // 计算目标位置：在城市上方一点
-                const targetPos = hoveredObject.position.clone().normalize().multiplyScalar(CONFIG.earthRadius + 40);
-                
-                // 简单动画：线性插值移动相机 (实际项目可用 GSAP)
                 const startPos = camera.position.clone();
                 const startLookAt = controls.target.clone();
-                const endLookAt = hoveredObject.position.clone();
+                const endLookAt = hoveredObject.userData.basePosition.clone().normalize().multiplyScalar(CONFIG.earthRadius);
                 
                 let progress = 0;
                 const animateFocus = () => {
@@ -333,27 +480,32 @@
         function animate() {
             requestAnimationFrame(animate);
 
-            controls.update();
-
             // 射线检测
             raycaster.setFromCamera(mouse, camera);
-            const intersects = raycaster.intersectObjects(barMeshes);
+            const intersects = raycaster.intersectObjects(flagMeshes);
 
             if (intersects.length > 0) {
                 const object = intersects[0].object;
                 
                 if (hoveredObject !== object) {
-                    // 恢复上一个悬停对象的颜色
+                    // 恢复上一个悬停对象
                     if (hoveredObject) {
-                        hoveredObject.material.emissiveIntensity = 0.4;
-                        hoveredObject.scale.set(1, 1, 1);
+                        hoveredObject.scale.copy(hoveredObject.userData.originalScale);
                     }
                     
                     hoveredObject = object;
+                    isHovering = true;
                     
-                    // 高亮当前对象
-                    hoveredObject.material.emissiveIntensity = 1.0;
-                    hoveredObject.scale.set(1.2, 1.2, 1.2); // 稍微放大
+                    // 停止地球自转
+                    controls.autoRotate = false;
+                    
+                    // 放大当前旗帜 (1.5倍放大效果)
+                    const originalScale = object.userData.originalScale;
+                    object.scale.set(
+                        originalScale.x * 1.5,
+                        originalScale.y * 1.5,
+                        1
+                    );
 
                     // 显示 Tooltip
                     const data = hoveredObject.userData;
@@ -367,16 +519,20 @@
                 }
             } else {
                 if (hoveredObject) {
-                    // 恢复颜色
-                    hoveredObject.material.emissiveIntensity = 0.4;
-                    hoveredObject.scale.set(1, 1, 1);
+                    // 恢复原始大小
+                    hoveredObject.scale.copy(hoveredObject.userData.originalScale);
                     hoveredObject = null;
+                    isHovering = false;
+                    
+                    // 恢复地球自转
+                    controls.autoRotate = true;
                     
                     tooltip.style.display = 'none';
                     document.body.style.cursor = 'default';
                 }
             }
 
+            controls.update();
             renderer.render(scene, camera);
         }
 
@@ -393,7 +549,7 @@
         // 启动
         animate();
 
-        console.log("3D 场景初始化完成。经纬度转换公式已应用：x = -R*sin(phi)*cos(theta), y = R*cos(phi), z = R*sin(phi)*sin(theta)");
+        console.log("3D 场景初始化完成。已修复：1)真实地球纹理 2)国旗标记 3)悬停放大 4)悬停停止旋转");
     </script>
 </body>
 </html>
