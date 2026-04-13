@@ -67,7 +67,12 @@
             }
         };
 
-        // 真实数据：2025-2026 预估全球主要城市人口 (单位：万人)
+        const countryFlagMap = {
+            "印度尼西亚": "id", "孟加拉国": "bd", "日本": "jp", "印度": "in", "中国": "cn",
+            "埃及": "eg", "菲律宾": "ph", "巴西": "br", "墨西哥": "mx", "巴基斯坦": "pk",
+            "土耳其": "tr", "刚果金": "cd", "尼日利亚": "ng", "阿根廷": "ar"
+        };
+
         const cityData = [
             { city: "雅加达", country: "印度尼西亚", lat: -6.2088, lon: 106.8456, population: 4190 },
             { city: "达卡", country: "孟加拉国", lat: 23.8103, lon: 90.4125, population: 3660 },
@@ -122,64 +127,21 @@
         pointLight.position.set(0, 0, 0); // 地心发光
         scene.add(pointLight);
 
-        // ================= 创建地球 (程序化材质) =================
-        // 使用 ShaderMaterial 模拟简单的海洋和陆地噪点，避免加载外部图片跨域问题
+        // ================= 创建地球 (真实纹理) =================
         const earthGeometry = new THREE.SphereGeometry(CONFIG.earthRadius, 64, 64);
         
-        const earthVertexShader = `
-            varying vec2 vUv;
-            varying vec3 vNormal;
-            varying vec3 vPosition;
-            void main() {
-                vUv = uv;
-                vNormal = normalize(normalMatrix * normal);
-                vPosition = position;
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-            }
-        `;
-
-        const earthFragmentShader = `
-            varying vec2 vUv;
-            varying vec3 vNormal;
-            
-            // 简单的噪点函数模拟大陆轮廓
-            float random(vec2 st) {
-                return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
-            }
-            float noise(vec2 st) {
-                vec2 i = floor(st);
-                vec2 f = fract(st);
-                float a = random(i);
-                float b = random(i + vec2(1.0, 0.0));
-                float c = random(i + vec2(0.0, 1.0));
-                float d = random(i + vec2(1.0, 1.0));
-                vec2 u = f*f*(3.0-2.0*f);
-                return mix(a, b, u.x) + (c - a)* u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
-            }
-            
-            void main() {
-                // 生成多层噪点模拟地形
-                float n = noise(vUv * 4.0);
-                n += 0.5 * noise(vUv * 8.0);
-                n += 0.25 * noise(vUv * 16.0);
-                n = smoothstep(0.4, 0.6, n); // 二值化阈值
-                
-                vec3 oceanColor = vec3(0.04, 0.1, 0.18); // 深蓝
-                vec3 landColor = vec3(0.1, 0.25, 0.15);  // 暗绿
-                
-                vec3 finalColor = mix(oceanColor, landColor, n);
-                
-                // 添加边缘光照效果
-                float intensity = pow(0.6 - dot(vNormal, vec3(0, 0, 1)), 2.0);
-                finalColor += vec3(0.0, 0.3, 0.5) * intensity;
-
-                gl_FragColor = vec4(finalColor, 1.0);
-            }
-        `;
-
-        const earthMaterial = new THREE.ShaderMaterial({
-            vertexShader: earthVertexShader,
-            fragmentShader: earthFragmentShader
+        const textureLoader = new THREE.TextureLoader();
+        const earthTexture = textureLoader.load('https://unpkg.com/three-globe/example/img/earth-day.jpg');
+        const earthBumpTexture = textureLoader.load('https://unpkg.com/three-globe/example/img/earth-topology.png');
+        const earthSpecTexture = textureLoader.load('https://unpkg.com/three-globe/example/img/earth-water.png');
+        
+        const earthMaterial = new THREE.MeshPhongMaterial({
+            map: earthTexture,
+            bumpMap: earthBumpTexture,
+            bumpScale: 0.5,
+            specularMap: earthSpecTexture,
+            specular: 0x333333,
+            shininess: 15
         });
         const earth = new THREE.Mesh(earthGeometry, earthMaterial);
         scene.add(earth);
@@ -227,56 +189,40 @@
             return new THREE.Vector3(x, y, z);
         }
 
-        // ================= 数据可视化：生成柱状图 =================
-        const barsGroup = new THREE.Group();
-        const barMeshes = []; // 存储所有柱体用于射线检测
+        // ================= 数据可视化：生成国旗标记 =================
+        const flagsGroup = new THREE.Group();
+        const flagSprites = []; // 存储所有国旗用于射线检测
+        const FLAG_SIZE = 8;
 
         cityData.forEach(data => {
-            // 1. 计算位置
-            const pos = latLonToVector3(data.lat, data.lon, CONFIG.earthRadius);
+            const pos = latLonToVector3(data.lat, data.lon, CONFIG.earthRadius + 3);
+            const countryCode = countryFlagMap[data.country] || 'un';
+            const flagUrl = `https://flagcdn.com/w80/${countryCode}.png`;
             
-            // 2. 计算高度 (基于人口)
-            const height = Math.max(CONFIG.minBarHeight, data.population * CONFIG.barHeightScale);
-            
-            // 3. 确定颜色
-            let colorHex;
-            if (data.population < 2000) colorHex = CONFIG.colors.lowPop;
-            else if (data.population < 3000) colorHex = CONFIG.colors.midPop;
-            else colorHex = CONFIG.colors.highPop;
-
-            // 4. 创建几何体 (圆柱)
-            const geometry = new THREE.CylinderGeometry(0.8, 0.8, height, 16);
-            // 调整几何体中心，使其底部贴合地球表面
-            geometry.translate(0, height / 2, 0); 
-            
-            const material = new THREE.MeshPhongMaterial({ 
-                color: colorHex,
-                emissive: colorHex,
-                emissiveIntensity: 0.4,
-                shininess: 100
+            const flagTexture = textureLoader.load(flagUrl);
+            const flagMaterial = new THREE.SpriteMaterial({
+                map: flagTexture,
+                transparent: true,
+                depthTest: true
             });
             
-            const bar = new THREE.Mesh(geometry, material);
+            const flag = new THREE.Sprite(flagMaterial);
+            flag.position.copy(pos);
+            flag.scale.set(FLAG_SIZE * 1.5, FLAG_SIZE, 1);
             
-            // 5. 定位与旋转
-            bar.position.copy(pos);
-            bar.lookAt(new THREE.Vector3(0, 0, 0)); // 指向地心
-            bar.rotateX(Math.PI / 2); // 修正圆柱默认朝向
-            
-            // 存储自定义数据以便交互时读取
-            bar.userData = { 
+            flag.userData = { 
                 isCity: true, 
                 name: data.city, 
                 country: data.country, 
                 population: data.population,
-                originalColor: colorHex
+                originalScale: FLAG_SIZE
             };
 
-            barsGroup.add(bar);
-            barMeshes.push(bar);
+            flagsGroup.add(flag);
+            flagSprites.push(flag);
         });
 
-        scene.add(barsGroup);
+        scene.add(flagsGroup);
 
         // ================= 交互逻辑：Raycaster & Tooltip =================
         const raycaster = new THREE.Raycaster();
@@ -337,23 +283,24 @@
 
             // 射线检测
             raycaster.setFromCamera(mouse, camera);
-            const intersects = raycaster.intersectObjects(barMeshes);
+            const intersects = raycaster.intersectObjects(flagSprites);
 
             if (intersects.length > 0) {
                 const object = intersects[0].object;
                 
                 if (hoveredObject !== object) {
-                    // 恢复上一个悬停对象的颜色
+                    // 恢复上一个悬停对象的大小
                     if (hoveredObject) {
-                        hoveredObject.material.emissiveIntensity = 0.4;
-                        hoveredObject.scale.set(1, 1, 1);
+                        const origScale = hoveredObject.userData.originalScale;
+                        hoveredObject.scale.set(origScale * 1.5, origScale, 1);
                     }
                     
                     hoveredObject = object;
+                    controls.autoRotate = false;
                     
-                    // 高亮当前对象
-                    hoveredObject.material.emissiveIntensity = 1.0;
-                    hoveredObject.scale.set(1.2, 1.2, 1.2); // 稍微放大
+                    // 放大当前国旗
+                    const origScale = hoveredObject.userData.originalScale;
+                    hoveredObject.scale.set(origScale * 2.5, origScale * 1.7, 1);
 
                     // 显示 Tooltip
                     const data = hoveredObject.userData;
@@ -367,11 +314,12 @@
                 }
             } else {
                 if (hoveredObject) {
-                    // 恢复颜色
-                    hoveredObject.material.emissiveIntensity = 0.4;
-                    hoveredObject.scale.set(1, 1, 1);
+                    // 恢复大小
+                    const origScale = hoveredObject.userData.originalScale;
+                    hoveredObject.scale.set(origScale * 1.5, origScale, 1);
                     hoveredObject = null;
                     
+                    controls.autoRotate = true;
                     tooltip.style.display = 'none';
                     document.body.style.cursor = 'default';
                 }
