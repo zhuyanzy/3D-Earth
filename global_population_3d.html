@@ -3,37 +3,266 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D 全球主要城市人口可视化 (Three.js)</title>
+    <title>3D 全球城市人口演化可视化 (1975-2025)</title>
     <style>
+        * { box-sizing: border-box; }
         body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         canvas { display: block; }
+        
+        /* 国旗标签样式 */
+        .city-label {
+            position: absolute;
+            font-size: 24px;
+            pointer-events: auto;
+            cursor: pointer;
+            z-index: 80;
+            transform: translate(-50%, -50%);
+            transition: transform 0.2s;
+            text-shadow: 0 0 10px rgba(0,0,0,0.8);
+        }
+        .city-label:hover {
+            transform: translate(-50%, -50%) scale(1.5);
+        }
+        
+        /* 弹窗样式 */
+        #popup-modal {
+            position: fixed;
+            background: rgba(10, 20, 40, 0.98);
+            border: 2px solid #00ffff;
+            border-radius: 12px;
+            padding: 25px;
+            display: none;
+            z-index: 500;
+            width: 450px;
+            max-width: 90vw;
+            box-shadow: 0 0 50px rgba(0, 255, 255, 0.5);
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        #popup-modal h2 {
+            color: #00ffff;
+            margin: 0 0 20px 0;
+            font-size: 22px;
+            border-bottom: 1px solid rgba(0, 255, 255, 0.3);
+            padding-bottom: 10px;
+        }
+        #popup-modal .close-btn {
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            background: none;
+            border: none;
+            color: #888;
+            font-size: 28px;
+            cursor: pointer;
+            transition: color 0.3s;
+            line-height: 1;
+        }
+        #popup-modal .close-btn:hover {
+            color: #ff5555;
+        }
+        .chart-container {
+            margin-top: 10px;
+        }
+        .chart-row {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+            height: 22px;
+        }
+        .chart-year {
+            width: 55px;
+            color: #888;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .chart-bar {
+            height: 18px;
+            background: linear-gradient(90deg, #00ffff, #0088ff);
+            border-radius: 3px;
+            transition: width 0.8s ease-out;
+        }
+        .chart-value {
+            margin-left: 10px;
+            color: #fff;
+            font-size: 12px;
+            min-width: 65px;
+        }
+        .stats-info {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 20px;
+            padding-top: 15px;
+            border-top: 1px solid rgba(255,255,255,0.1);
+        }
+        .stat-item {
+            text-align: center;
+            flex: 1;
+        }
+        .stat-value {
+            font-size: 22px;
+            font-weight: bold;
+            color: #00ffff;
+        }
+        .stat-label {
+            font-size: 11px;
+            color: #888;
+            margin-top: 3px;
+        }
         
         /* Tooltip 样式 */
         #tooltip {
             position: absolute;
-            background: rgba(10, 20, 40, 0.9);
+            background: rgba(10, 20, 40, 0.95);
             border: 1px solid #00ffff;
             color: #fff;
-            padding: 10px 15px;
-            border-radius: 4px;
-            pointer-events: none; /* 让鼠标事件穿透 */
+            padding: 8px 12px;
+            border-radius: 6px;
+            pointer-events: none;
             display: none;
-            box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
-            font-size: 14px;
-            z-index: 10;
-            backdrop-filter: blur(4px);
-            transform: translate(-50%, -150%); /* 居中并向上偏移 */
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            font-size: 13px;
+            z-index: 100;
+            transform: translate(-50%, -120%);
+            min-width: 120px;
+            text-align: center;
         }
-        #tooltip h3 { margin: 0 0 5px 0; font-size: 16px; color: #00ffff; }
-        #tooltip p { margin: 2px 0; color: #ccc; }
+        
+        /* 时间轴样式 */
+        #timeline-container {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 85%;
+            max-width: 750px;
+            background: rgba(10, 20, 40, 0.95);
+            border: 1px solid #00ffff;
+            border-radius: 12px;
+            padding: 18px 25px;
+            z-index: 100;
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.3);
+        }
+        #year-display {
+            text-align: center;
+            font-size: 36px;
+            font-weight: bold;
+            color: #00ffff;
+            margin-bottom: 12px;
+            text-shadow: 0 0 15px rgba(0, 255, 255, 0.6);
+        }
+        #year-slider {
+            width: 100%;
+            height: 10px;
+            -webkit-appearance: none;
+            background: linear-gradient(to right, #0a1a2f, #1a3a5c);
+            border-radius: 5px;
+            outline: none;
+            cursor: pointer;
+        }
+        #year-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 28px;
+            height: 28px;
+            background: #00ffff;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.9);
+            transition: transform 0.2s;
+        }
+        #year-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        .control-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            margin-top: 12px;
+        }
+        .control-buttons button {
+            background: rgba(0, 255, 255, 0.2);
+            border: 1px solid #00ffff;
+            color: #00ffff;
+            padding: 10px 22px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+            font-weight: 600;
+        }
+        .control-buttons button:hover {
+            background: rgba(0, 255, 255, 0.4);
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+        }
+        .control-buttons button.active {
+            background: #00ffff;
+            color: #000;
+        }
+        .year-marks {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 8px;
+            color: #888;
+            font-size: 11px;
+        }
         
         /* 加载提示 */
         #loading {
-            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-            color: white; font-size: 20px; pointer-events: none; transition: opacity 0.5s;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 24px;
+            pointer-events: none;
+            transition: opacity 0.5s;
+            z-index: 1000;
+        }
+        
+        /* 标题 */
+        #title {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #00ffff;
+            font-size: 22px;
+            font-weight: bold;
+            text-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+            z-index: 50;
+        }
+        
+        /* 图例 */
+        #legend {
+            position: fixed;
+            left: 20px;
+            bottom: 160px;
+            background: rgba(10, 20, 40, 0.9);
+            border: 1px solid #00ffff;
+            border-radius: 8px;
+            padding: 12px 15px;
+            z-index: 50;
+        }
+        #legend h4 {
+            margin: 0 0 8px 0;
+            color: #00ffff;
+            font-size: 13px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 4px 0;
+            color: #ccc;
+            font-size: 11px;
+        }
+        .legend-color {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
         }
     </style>
-    <!-- 引入 Three.js 和 OrbitControls -->
     <script type="importmap">
         {
             "imports": {
@@ -44,356 +273,428 @@
     </script>
 </head>
 <body>
-
+    <div id="title">🌍 全球城市人口演化 (1975-2025)</div>
     <div id="loading">正在初始化 3D 场景...</div>
     <div id="tooltip"></div>
+    <div id="popup-modal">
+        <button class="close-btn" onclick="closePopup()">&times;</button>
+        <h2 id="popup-title"></h2>
+        <div id="popup-content"></div>
+    </div>
+    <div id="labels-container"></div>
+    
+    <div id="legend">
+        <h4>人口规模 (万人)</h4>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #00ffff"></div>
+            <span>< 2000万</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #ffaa00"></div>
+            <span>2000-3000万</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background: #ff0000"></div>
+            <span>> 3000万</span>
+        </div>
+    </div>
+    
+    <div id="timeline-container">
+        <div id="year-display">2025</div>
+        <input type="range" id="year-slider" min="1975" max="2025" value="2025" step="5">
+        <div class="year-marks">
+            <span>1975</span>
+            <span>1985</span>
+            <span>1995</span>
+            <span>2005</span>
+            <span>2015</span>
+            <span>2025</span>
+        </div>
+        <div class="control-buttons">
+            <button id="play-btn">▶ 播放动画</button>
+            <button id="reset-btn">⟲ 重置视角</button>
+        </div>
+    </div>
 
     <script type="module">
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-        // ================= 配置与数据 =================
         const CONFIG = {
             earthRadius: 100,
-            barHeightScale: 0.015, // 人口高度缩放系数
+            barHeightScale: 0.025,
             minBarHeight: 0.5,
             colors: {
-                ocean: 0x0a1a2f,
-                land: 0x1a3a5c, // 程序化模拟陆地色
-                lowPop: 0x00ffff,   // 青色 < 2000
-                midPop: 0xffaa00,   // 橙色 2000-3000
-                highPop: 0xff0000,  // 红色 > 3000
-                atmosphere: 0x0088ff
-            }
+                lowPop: 0x00ffff,
+                midPop: 0xffaa00,
+                highPop: 0xff0000
+            },
+            years: [1975, 1980, 1985, 1990, 1995, 2000, 2005, 2010, 2015, 2020, 2025]
         };
 
-        // 真实数据：2025-2026 预估全球主要城市人口 (单位：万人)
         const cityData = [
-            { city: "雅加达", country: "印度尼西亚", lat: -6.2088, lon: 106.8456, population: 4190 },
-            { city: "达卡", country: "孟加拉国", lat: 23.8103, lon: 90.4125, population: 3660 },
-            { city: "东京", country: "日本", lat: 35.6762, lon: 139.6503, population: 3340 },
-            { city: "新德里", country: "印度", lat: 28.6139, lon: 77.2090, population: 3020 },
-            { city: "上海", country: "中国", lat: 31.2304, lon: 121.4737, population: 2960 },
-            { city: "广州", country: "中国", lat: 23.1291, lon: 113.2644, population: 2760 },
-            { city: "开罗", country: "埃及", lat: 30.0444, lon: 31.2357, population: 2560 },
-            { city: "马尼拉", country: "菲律宾", lat: 14.5995, lon: 120.9842, population: 2470 },
-            { city: "孟买", country: "印度", lat: 19.0760, lon: 72.8777, population: 2300 },
-            { city: "圣保罗", country: "巴西", lat: -23.5505, lon: -46.6333, population: 2299 },
-            { city: "墨西哥城", country: "墨西哥", lat: 19.4326, lon: -99.1332, population: 2275 },
-            { city: "北京", country: "中国", lat: 39.9042, lon: 116.4074, population: 2260 },
-            { city: "大阪", country: "日本", lat: 34.6937, lon: 135.5023, population: 1892 },
-            { city: "重庆", country: "中国", lat: 29.4316, lon: 106.9123, population: 1817 },
-            { city: "卡拉奇", country: "巴基斯坦", lat: 24.8607, lon: 67.0011, population: 1780 },
-            { city: "伊斯坦布尔", country: "土耳其", lat: 41.0082, lon: 28.9784, population: 1600 },
-            { city: "金沙萨", country: "刚果金", lat: -4.4419, lon: 15.2663, population: 1560 },
-            { city: "拉各斯", country: "尼日利亚", lat: 6.5244, lon: 3.3792, population: 1540 },
-            { city: "布宜诺斯艾利斯", country: "阿根廷", lat: -34.6037, lon: -58.3816, population: 1530 },
-            { city: "加尔各答", country: "印度", lat: 22.5726, lon: 88.3639, population: 1510 }
+            { city: "雅加达", country: "印度尼西亚", lat: -6.2088, lon: 106.8456, flag: "🇮🇩",
+              population: { 1975: 480, 1980: 650, 1985: 880, 1990: 1180, 1995: 1540, 2000: 1960, 2005: 2420, 2010: 2910, 2015: 3420, 2020: 3830, 2025: 4190 } },
+            { city: "达卡", country: "孟加拉国", lat: 23.8103, lon: 90.4125, flag: "🇧🇩",
+              population: { 1975: 280, 1980: 380, 1985: 520, 1990: 730, 1995: 1030, 2000: 1390, 2005: 1780, 2010: 2210, 2015: 2740, 2020: 3260, 2025: 3660 } },
+            { city: "东京", country: "日本", lat: 35.6762, lon: 139.6503, flag: "🇯🇵",
+              population: { 1975: 2320, 1980: 2560, 1985: 2790, 1990: 2990, 1995: 3150, 2000: 3250, 2005: 3310, 2010: 3330, 2015: 3340, 2020: 3340, 2025: 3340 } },
+            { city: "新德里", country: "印度", lat: 28.6139, lon: 77.2090, flag: "🇮🇳",
+              population: { 1975: 440, 1980: 580, 1985: 770, 1990: 1010, 1995: 1310, 2000: 1670, 2005: 2060, 2010: 2450, 2015: 2760, 2020: 2920, 2025: 3020 } },
+            { city: "上海", country: "中国", lat: 31.2304, lon: 121.4737, flag: "🇨🇳",
+              population: { 1975: 1080, 1980: 1190, 1985: 1280, 1990: 1380, 1995: 1510, 2000: 1710, 2005: 1960, 2010: 2300, 2015: 2630, 2020: 2850, 2025: 2960 } },
+            { city: "广州", country: "中国", lat: 23.1291, lon: 113.2644, flag: "🇨🇳",
+              population: { 1975: 520, 1980: 610, 1985: 720, 1990: 870, 1995: 1080, 2000: 1390, 2005: 1780, 2010: 2180, 2015: 2500, 2020: 2670, 2025: 2760 } },
+            { city: "开罗", country: "埃及", lat: 30.0444, lon: 31.2357, flag: "🇪🇬",
+              population: { 1975: 590, 1980: 740, 1985: 930, 1990: 1160, 1995: 1430, 2000: 1720, 2005: 2010, 2010: 2260, 2015: 2420, 2020: 2510, 2025: 2560 } },
+            { city: "圣保罗", country: "巴西", lat: -23.5505, lon: -46.6333, flag: "🇧🇷",
+              population: { 1975: 1060, 1980: 1280, 1985: 1510, 1990: 1720, 1995: 1900, 2000: 2040, 2005: 2140, 2010: 2210, 2015: 2260, 2020: 2280, 2025: 2299 } },
+            { city: "墨西哥城", country: "墨西哥", lat: 19.4326, lon: -99.1332, flag: "🇲🇽",
+              population: { 1975: 1120, 1980: 1350, 1985: 1580, 1990: 1780, 1995: 1950, 2000: 2070, 2005: 2160, 2010: 2210, 2015: 2240, 2020: 2260, 2025: 2275 } },
+            { city: "北京", country: "中国", lat: 39.9042, lon: 116.4074, flag: "🇨🇳",
+              population: { 1975: 850, 1980: 930, 1985: 1020, 1990: 1140, 1995: 1280, 2000: 1500, 2005: 1750, 2010: 1960, 2015: 2130, 2020: 2210, 2025: 2260 } },
+            { city: "拉各斯", country: "尼日利亚", lat: 6.5244, lon: 3.3792, flag: "🇳🇬",
+              population: { 1975: 190, 1980: 260, 1985: 360, 1990: 500, 1995: 690, 2000: 920, 2005: 1170, 2010: 1340, 2015: 1450, 2020: 1510, 2025: 1540 } }
         ];
 
-        // ================= 初始化场景 =================
-        const scene = new THREE.Scene();
-        scene.fog = new THREE.FogExp2(0x000000, 0.002);
+        window.closePopup = function() {
+            document.getElementById('popup-modal').style.display = 'none';
+        };
 
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
-        camera.position.set(0, 0, 280); // 初始相机位置
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-        document.body.appendChild(renderer.domElement);
-
-        // 控制器
-        const controls = new OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
-        controls.dampingFactor = 0.05;
-        controls.minDistance = 120;
-        controls.maxDistance = 500;
-        controls.autoRotate = true;
-        controls.autoRotateSpeed = 0.5;
-
-        // 灯光
-        const ambientLight = new THREE.AmbientLight(0x404040, 2); // 环境光
-        scene.add(ambientLight);
-        const dirLight = new THREE.DirectionalLight(0xffffff, 2);
-        dirLight.position.set(100, 50, 100);
-        scene.add(dirLight);
-        const pointLight = new THREE.PointLight(0x0088ff, 1.5, 300);
-        pointLight.position.set(0, 0, 0); // 地心发光
-        scene.add(pointLight);
-
-        // ================= 创建地球 (程序化材质) =================
-        // 使用 ShaderMaterial 模拟简单的海洋和陆地噪点，避免加载外部图片跨域问题
-        const earthGeometry = new THREE.SphereGeometry(CONFIG.earthRadius, 64, 64);
-        
-        const earthVertexShader = `
-            varying vec2 vUv;
-            varying vec3 vNormal;
-            varying vec3 vPosition;
-            void main() {
-                vUv = uv;
-                vNormal = normalize(normalMatrix * normal);
-                vPosition = position;
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-            }
-        `;
-
-        const earthFragmentShader = `
-            varying vec2 vUv;
-            varying vec3 vNormal;
-            
-            // 简单的噪点函数模拟大陆轮廓
-            float random(vec2 st) {
-                return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
-            }
-            float noise(vec2 st) {
-                vec2 i = floor(st);
-                vec2 f = fract(st);
-                float a = random(i);
-                float b = random(i + vec2(1.0, 0.0));
-                float c = random(i + vec2(0.0, 1.0));
-                float d = random(i + vec2(1.0, 1.0));
-                vec2 u = f*f*(3.0-2.0*f);
-                return mix(a, b, u.x) + (c - a)* u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
-            }
-            
-            void main() {
-                // 生成多层噪点模拟地形
-                float n = noise(vUv * 4.0);
-                n += 0.5 * noise(vUv * 8.0);
-                n += 0.25 * noise(vUv * 16.0);
-                n = smoothstep(0.4, 0.6, n); // 二值化阈值
-                
-                vec3 oceanColor = vec3(0.04, 0.1, 0.18); // 深蓝
-                vec3 landColor = vec3(0.1, 0.25, 0.15);  // 暗绿
-                
-                vec3 finalColor = mix(oceanColor, landColor, n);
-                
-                // 添加边缘光照效果
-                float intensity = pow(0.6 - dot(vNormal, vec3(0, 0, 1)), 2.0);
-                finalColor += vec3(0.0, 0.3, 0.5) * intensity;
-
-                gl_FragColor = vec4(finalColor, 1.0);
-            }
-        `;
-
-        const earthMaterial = new THREE.ShaderMaterial({
-            vertexShader: earthVertexShader,
-            fragmentShader: earthFragmentShader
-        });
-        const earth = new THREE.Mesh(earthGeometry, earthMaterial);
-        scene.add(earth);
-
-        // ================= 大气层光晕 =================
-        const atmoGeometry = new THREE.SphereGeometry(CONFIG.earthRadius * 1.02, 64, 64);
-        const atmoMaterial = new THREE.ShaderMaterial({
-            vertexShader: `
-                varying vec3 vNormal;
-                void main() {
-                    vNormal = normalize(normalMatrix * normal);
-                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-                }
-            `,
-            fragmentShader: `
-                varying vec3 vNormal;
-                void main() {
-                    float intensity = pow(0.7 - dot(vNormal, vec3(0, 0, 1)), 3.0);
-                    gl_FragColor = vec4(0.0, 0.5, 1.0, 1.0) * intensity;
-                }
-            `,
-            blending: THREE.AdditiveBlending,
-            side: THREE.BackSide,
-            transparent: true
-        });
-        const atmosphere = new THREE.Mesh(atmoGeometry, atmoMaterial);
-        scene.add(atmosphere);
-
-        // ================= 核心逻辑：经纬度转 3D 坐标 =================
-        /**
-         * 将经纬度转换为 Three.js 中的向量坐标
-         * @param {number} lat 纬度 (-90 ~ 90)
-         * @param {number} lon 经度 (-180 ~ 180)
-         * @param {number} radius 球体半径
-         * @returns {THREE.Vector3}
-         */
         function latLonToVector3(lat, lon, radius) {
-            const phi = (90 - lat) * (Math.PI / 180); // 极角
-            const theta = (lon + 180) * (Math.PI / 180); // 方位角
-
+            const phi = (90 - lat) * (Math.PI / 180);
+            const theta = (lon + 180) * (Math.PI / 180);
             const x = -(radius * Math.sin(phi) * Math.cos(theta));
             const z = (radius * Math.sin(phi) * Math.sin(theta));
             const y = (radius * Math.cos(phi));
-
             return new THREE.Vector3(x, y, z);
         }
 
-        // ================= 数据可视化：生成柱状图 =================
-        const barsGroup = new THREE.Group();
-        const barMeshes = []; // 存储所有柱体用于射线检测
-
-        cityData.forEach(data => {
-            // 1. 计算位置
-            const pos = latLonToVector3(data.lat, data.lon, CONFIG.earthRadius);
-            
-            // 2. 计算高度 (基于人口)
-            const height = Math.max(CONFIG.minBarHeight, data.population * CONFIG.barHeightScale);
-            
-            // 3. 确定颜色
-            let colorHex;
-            if (data.population < 2000) colorHex = CONFIG.colors.lowPop;
-            else if (data.population < 3000) colorHex = CONFIG.colors.midPop;
-            else colorHex = CONFIG.colors.highPop;
-
-            // 4. 创建几何体 (圆柱)
-            const geometry = new THREE.CylinderGeometry(0.8, 0.8, height, 16);
-            // 调整几何体中心，使其底部贴合地球表面
-            geometry.translate(0, height / 2, 0); 
-            
-            const material = new THREE.MeshPhongMaterial({ 
-                color: colorHex,
-                emissive: colorHex,
-                emissiveIntensity: 0.4,
-                shininess: 100
-            });
-            
-            const bar = new THREE.Mesh(geometry, material);
-            
-            // 5. 定位与旋转
-            bar.position.copy(pos);
-            bar.lookAt(new THREE.Vector3(0, 0, 0)); // 指向地心
-            bar.rotateX(Math.PI / 2); // 修正圆柱默认朝向
-            
-            // 存储自定义数据以便交互时读取
-            bar.userData = { 
-                isCity: true, 
-                name: data.city, 
-                country: data.country, 
-                population: data.population,
-                originalColor: colorHex
-            };
-
-            barsGroup.add(bar);
-            barMeshes.push(bar);
-        });
-
-        scene.add(barsGroup);
-
-        // ================= 交互逻辑：Raycaster & Tooltip =================
-        const raycaster = new THREE.Raycaster();
-        const mouse = new THREE.Vector2();
-        const tooltip = document.getElementById('tooltip');
-        let hoveredObject = null;
-
-        // 鼠标移动事件
-        window.addEventListener('mousemove', (event) => {
-            // 归一化鼠标坐标
-            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
-
-            // 更新 Tooltip 位置
-            if (hoveredObject) {
-                tooltip.style.left = event.clientX + 'px';
-                tooltip.style.top = event.clientY + 'px';
-            }
-        });
-
-        // 点击事件 (相机聚焦)
-        window.addEventListener('click', () => {
-            if (hoveredObject) {
-                controls.autoRotate = false; // 停止自动旋转
-                
-                // 计算目标位置：在城市上方一点
-                const targetPos = hoveredObject.position.clone().normalize().multiplyScalar(CONFIG.earthRadius + 40);
-                
-                // 简单动画：线性插值移动相机 (实际项目可用 GSAP)
-                const startPos = camera.position.clone();
-                const startLookAt = controls.target.clone();
-                const endLookAt = hoveredObject.position.clone();
-                
-                let progress = 0;
-                const animateFocus = () => {
-                    progress += 0.05;
-                    if (progress >= 1) {
-                        camera.position.copy(targetPos);
-                        controls.target.copy(endLookAt);
-                        controls.update();
-                        return;
-                    }
-                    
-                    camera.position.lerpVectors(startPos, targetPos, progress);
-                    controls.target.lerpVectors(startLookAt, endLookAt, progress);
-                    controls.update();
-                    requestAnimationFrame(animateFocus);
-                };
-                animateFocus();
-            }
-        });
-
-        // ================= 动画循环 =================
-        function animate() {
-            requestAnimationFrame(animate);
-
-            controls.update();
-
-            // 射线检测
-            raycaster.setFromCamera(mouse, camera);
-            const intersects = raycaster.intersectObjects(barMeshes);
-
-            if (intersects.length > 0) {
-                const object = intersects[0].object;
-                
-                if (hoveredObject !== object) {
-                    // 恢复上一个悬停对象的颜色
-                    if (hoveredObject) {
-                        hoveredObject.material.emissiveIntensity = 0.4;
-                        hoveredObject.scale.set(1, 1, 1);
-                    }
-                    
-                    hoveredObject = object;
-                    
-                    // 高亮当前对象
-                    hoveredObject.material.emissiveIntensity = 1.0;
-                    hoveredObject.scale.set(1.2, 1.2, 1.2); // 稍微放大
-
-                    // 显示 Tooltip
-                    const data = hoveredObject.userData;
-                    tooltip.innerHTML = `
-                        <h3>${data.name}</h3>
-                        <p>国家: ${data.country}</p>
-                        <p>人口: ${data.population} 万</p>
-                    `;
-                    tooltip.style.display = 'block';
-                    document.body.style.cursor = 'pointer';
-                }
-            } else {
-                if (hoveredObject) {
-                    // 恢复颜色
-                    hoveredObject.material.emissiveIntensity = 0.4;
-                    hoveredObject.scale.set(1, 1, 1);
-                    hoveredObject = null;
-                    
-                    tooltip.style.display = 'none';
-                    document.body.style.cursor = 'default';
-                }
-            }
-
-            renderer.render(scene, camera);
+        function getPopColor(pop) {
+            if (pop < 2000) return CONFIG.colors.lowPop;
+            if (pop < 3000) return CONFIG.colors.midPop;
+            return CONFIG.colors.highPop;
         }
 
-        // ================= 窗口自适应 =================
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
+        class App {
+            constructor() {
+                this.currentYear = 2025;
+                this.isPlaying = false;
+                this.playInterval = null;
+                this.cityBars = [];
+                this.cityLabels = [];
+                
+                this.init();
+            }
+
+            init() {
+                this.scene = new THREE.Scene();
+                this.scene.fog = new THREE.FogExp2(0x000000, 0.002);
+
+                this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+                this.camera.position.set(0, 0, 280);
+
+                this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                document.body.appendChild(this.renderer.domElement);
+
+                this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+                this.controls.enableDamping = true;
+                this.controls.dampingFactor = 0.05;
+                this.controls.minDistance = 150;
+                this.controls.maxDistance = 500;
+                this.controls.autoRotate = true;
+                this.controls.autoRotateSpeed = 0.2;
+
+                this.initLights();
+                this.createEarth();
+                this.createPopulationBars();
+                this.createLabels();
+                this.initTimeline();
+                this.initEvents();
+
+                document.getElementById('loading').style.opacity = 0;
+                this.animate();
+                console.log("✅ 3D 可视化初始化完成！");
+            }
+
+            initLights() {
+                const ambient = new THREE.AmbientLight(0xffffff, 1.8);
+                this.scene.add(ambient);
+                const dir = new THREE.DirectionalLight(0xffffff, 1.5);
+                dir.position.set(100, 50, 100);
+                this.scene.add(dir);
+            }
+
+            createEarth() {
+                const geo = new THREE.SphereGeometry(CONFIG.earthRadius, 64, 64);
+                const mat = new THREE.MeshPhongMaterial({
+                    color: 0x1a3a5c,
+                    emissive: 0x0a1a2f,
+                    shininess: 10
+                });
+                this.earth = new THREE.Mesh(geo, mat);
+                this.scene.add(this.earth);
+
+                const atmoGeo = new THREE.SphereGeometry(CONFIG.earthRadius * 1.02, 32, 32);
+                const atmoMat = new THREE.MeshPhongMaterial({
+                    color: 0x0088ff,
+                    transparent: true,
+                    opacity: 0.3,
+                    side: THREE.BackSide
+                });
+                this.scene.add(new THREE.Mesh(atmoGeo, atmoMat));
+            }
+
+            createPopulationBars() {
+                this.barsGroup = new THREE.Group();
+                
+                cityData.forEach((city, idx) => {
+                    const pos = latLonToVector3(city.lat, city.lon, CONFIG.earthRadius);
+                    const pop = city.population[2025];
+                    const height = pop * CONFIG.barHeightScale;
+                    const color = getPopColor(pop);
+
+                    const geo = new THREE.CylinderGeometry(0.7, 0.7, height, 12);
+                    geo.translate(0, height / 2, 0);
+                    const mat = new THREE.MeshPhongMaterial({ 
+                        color: color,
+                        emissive: color,
+                        emissiveIntensity: 0.4
+                    });
+                    
+                    const bar = new THREE.Mesh(geo, mat);
+                    bar.position.copy(pos);
+                    bar.lookAt(0, 0, 0);
+                    bar.rotateX(Math.PI / 2);
+                    
+                    bar.userData = { ...city, baseHeight: height, idx: idx };
+                    
+                    this.barsGroup.add(bar);
+                    this.cityBars.push(bar);
+                });
+                
+                this.scene.add(this.barsGroup);
+            }
+
+            createLabels() {
+                const container = document.getElementById('labels-container');
+                cityData.forEach((city, idx) => {
+                    const div = document.createElement('div');
+                    div.className = 'city-label';
+                    div.innerHTML = city.flag;
+                    div.title = city.city;
+                    div.onclick = (e) => {
+                        e.stopPropagation();
+                        this.showPopup(city);
+                    };
+                    container.appendChild(div);
+                    this.cityLabels.push({ div, data: city, idx: idx });
+                });
+            }
+
+            updateLabels() {
+                this.cityLabels.forEach(label => {
+                    const city = label.data;
+                    const pos = latLonToVector3(city.lat, city.lon, CONFIG.earthRadius + 4);
+                    const vector = pos.clone().project(this.camera);
+                    
+                    const x = (vector.x + 1) / 2 * window.innerWidth;
+                    const y = (-vector.y + 1) / 2 * window.innerHeight;
+                    
+                    const dist = this.camera.position.distanceTo(pos);
+                    const inFront = vector.z < 1;
+                    
+                    if (inFront && dist < 400) {
+                        label.div.style.display = 'block';
+                        label.div.style.left = x + 'px';
+                        label.div.style.top = y + 'px';
+                        label.div.style.opacity = Math.max(0.3, 1 - dist / 400);
+                    } else {
+                        label.div.style.display = 'none';
+                    }
+                });
+            }
+
+            updateYear(year) {
+                this.currentYear = year;
+                document.getElementById('year-display').textContent = year;
+                document.getElementById('year-slider').value = year;
+                
+                console.log('📅 更新年份:', year);
+                
+                this.cityBars.forEach(bar => {
+                    const pop = bar.userData.population[year];
+                    const targetHeight = Math.max(CONFIG.minBarHeight, pop * CONFIG.barHeightScale);
+                    const targetColor = getPopColor(pop);
+                    
+                    const startScaleY = bar.scale.y;
+                    const endScaleY = targetHeight / bar.userData.baseHeight;
+                    
+                    let progress = 0;
+                    const animate = () => {
+                        progress += 0.06;
+                        if (progress >= 1) {
+                            bar.scale.y = endScaleY;
+                            bar.material.color.setHex(targetColor);
+                            bar.material.emissive.setHex(targetColor);
+                            return;
+                        }
+                        const t = progress;
+                        bar.scale.y = startScaleY + (endScaleY - startScaleY) * t;
+                        
+                        if (progress > 0.5) {
+                            bar.material.color.lerpColors(
+                                new THREE.Color(bar.material.color.getHex()),
+                                new THREE.Color(targetColor),
+                                0.1
+                            );
+                            bar.material.emissive.copy(bar.material.color);
+                        }
+                        requestAnimationFrame(animate);
+                    };
+                    animate();
+                });
+            }
+
+            showPopup(city) {
+                this.controls.autoRotate = false;
+                
+                const modal = document.getElementById('popup-modal');
+                document.getElementById('popup-title').textContent = 
+                    `${city.flag} ${city.city} - ${city.country}`;
+                
+                const maxPop = Math.max(...Object.values(city.population));
+                let chartHTML = '<div class="chart-container">';
+                
+                CONFIG.years.forEach(year => {
+                    const pop = city.population[year];
+                    const width = (pop / maxPop) * 260;
+                    chartHTML += `
+                        <div class="chart-row">
+                            <span class="chart-year">${year}</span>
+                            <div class="chart-bar" style="width: 0px" data-width="${width}"></div>
+                            <span class="chart-value">${pop} 万</span>
+                        </div>
+                    `;
+                });
+                chartHTML += '</div>';
+                
+                const growth = ((city.population[2025] - city.population[1975]) / city.population[1975] * 100);
+                const avgAnnual = growth / 50;
+                
+                chartHTML += `
+                    <div class="stats-info">
+                        <div class="stat-item">
+                            <div class="stat-value">${city.population[2025]}</div>
+                            <div class="stat-label">2025年人口(万)</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value">+${growth.toFixed(0)}%</div>
+                            <div class="stat-label">50年增长率</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value">+${avgAnnual.toFixed(1)}%</div>
+                            <div class="stat-label">年均增长率</div>
+                        </div>
+                    </div>
+                `;
+                
+                document.getElementById('popup-content').innerHTML = chartHTML;
+                modal.style.display = 'block';
+                
+                setTimeout(() => {
+                    document.querySelectorAll('.chart-bar').forEach(bar => {
+                        bar.style.width = bar.dataset.width + 'px';
+                    });
+                }, 50);
+            }
+
+            initTimeline() {
+                const slider = document.getElementById('year-slider');
+                const playBtn = document.getElementById('play-btn');
+                const resetBtn = document.getElementById('reset-btn');
+                
+                slider.addEventListener('input', (e) => {
+                    this.stopAnimation();
+                    this.updateYear(parseInt(e.target.value));
+                });
+                
+                playBtn.addEventListener('click', () => {
+                    if (this.isPlaying) {
+                        this.stopAnimation();
+                    } else {
+                        this.startAnimation();
+                    }
+                });
+                
+                resetBtn.addEventListener('click', () => {
+                    this.controls.autoRotate = true;
+                    const startPos = this.camera.position.clone();
+                    let progress = 0;
+                    const reset = () => {
+                        progress += 0.03;
+                        if (progress >= 1) {
+                            this.camera.position.set(0, 0, 280);
+                            this.controls.target.set(0, 0, 0);
+                            return;
+                        }
+                        this.camera.position.lerpVectors(startPos, new THREE.Vector3(0,0,280), progress);
+                        this.controls.update();
+                        requestAnimationFrame(reset);
+                    };
+                    reset();
+                });
+            }
+
+            startAnimation() {
+                this.isPlaying = true;
+                document.getElementById('play-btn').textContent = '⏸ 暂停';
+                document.getElementById('play-btn').classList.add('active');
+                
+                if (this.currentYear >= 2025) {
+                    this.updateYear(1975);
+                }
+                
+                this.playInterval = setInterval(() => {
+                    if (this.currentYear >= 2025) {
+                        this.stopAnimation();
+                        return;
+                    }
+                    this.updateYear(this.currentYear + 5);
+                }, 1500);
+            }
+
+            stopAnimation() {
+                this.isPlaying = false;
+                document.getElementById('play-btn').textContent = '▶ 播放动画';
+                document.getElementById('play-btn').classList.remove('active');
+                if (this.playInterval) {
+                    clearInterval(this.playInterval);
+                    this.playInterval = null;
+                }
+            }
+
+            initEvents() {
+                window.addEventListener('resize', () => {
+                    this.camera.aspect = window.innerWidth / window.innerHeight;
+                    this.camera.updateProjectionMatrix();
+                    this.renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+            }
+
+            animate() {
+                requestAnimationFrame(() => this.animate());
+                this.controls.update();
+                this.updateLabels();
+                this.renderer.render(this.scene, this.camera);
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            new App();
         });
-
-        // 移除加载提示
-        document.getElementById('loading').style.opacity = 0;
-        
-        // 启动
-        animate();
-
-        console.log("3D 场景初始化完成。经纬度转换公式已应用：x = -R*sin(phi)*cos(theta), y = R*cos(phi), z = R*sin(phi)*sin(theta)");
     </script>
 </body>
 </html>
