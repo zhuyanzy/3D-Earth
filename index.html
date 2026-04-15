@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 全球主要城市人口可视化 - 时间轴演化版</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* 加载提示 */
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 20px;
+            pointer-events: none;
+            transition: opacity 0.5s;
+            z-index: 100;
+        }
+
+        /* Tooltip 样式 */
+        #tooltip {
+            position: absolute;
+            background: rgba(10, 20, 40, 0.95);
+            border: 1px solid #00ffff;
+            color: #fff;
+            padding: 12px 16px;
+            border-radius: 8px;
+            pointer-events: none;
+            display: none;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            font-size: 14px;
+            z-index: 50;
+            backdrop-filter: blur(8px);
+            transform: translate(-50%, -120%);
+            min-width: 150px;
+        }
+
+        #tooltip h3 {
+            margin: 0 0 8px 0;
+            font-size: 16px;
+            color: #00ffff;
+            border-bottom: 1px solid rgba(0, 255, 255, 0.3);
+            padding-bottom: 4px;
+        }
+
+        #tooltip p {
+            margin: 4px 0;
+            color: #ccc;
+            font-size: 13px;
+        }
+
+        #tooltip .population {
+            color: #ffaa00;
+            font-weight: bold;
+            font-size: 15px;
+        }
+
+        /* 时间轴容器 */
+        #timeline-container {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(10, 20, 40, 0.9);
+            border: 1px solid #00ffff;
+            border-radius: 12px;
+            padding: 20px 30px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            z-index: 40;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.3);
+        }
+
+        /* 年份显示 */
+        #year-display {
+            font-size: 32px;
+            font-weight: bold;
+            color: #00ffff;
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.8);
+            min-width: 100px;
+            text-align: center;
+            font-family: 'Courier New', monospace;
+        }
+
+        /* 播放按钮 */
+        #play-btn {
+            background: linear-gradient(135deg, #00ffff, #0088ff);
+            border: none;
+            color: #000;
+            padding: 12px 24px;
+            border-radius: 25px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+        }
+
+        #play-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 25px rgba(0, 255, 255, 0.8);
+        }
+
+        #play-btn.playing {
+            background: linear-gradient(135deg, #ff4444, #ff8800);
+            box-shadow: 0 0 15px rgba(255, 68, 68, 0.5);
+        }
+
+        /* 时间滑块 */
+        .slider-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+
+        #time-slider {
+            width: 400px;
+            height: 8px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: linear-gradient(to right, #004466, #00ffff);
+            border-radius: 4px;
+            outline: none;
+        }
+
+        #time-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 24px;
+            height: 24px;
+            background: #00ffff;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.8);
+            border: 3px solid #fff;
+        }
+
+        #time-slider::-moz-range-thumb {
+            width: 24px;
+            height: 24px;
+            background: #00ffff;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 3px solid #fff;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.8);
+        }
+
+        .slider-labels {
+            display: flex;
+            justify-content: space-between;
+            width: 400px;
+            color: #888;
+            font-size: 12px;
+        }
+
+        /* 速度控制 */
+        .speed-control {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .speed-control label {
+            color: #888;
+            font-size: 11px;
+        }
+
+        #speed-control {
+            padding: 5px 10px;
+            background: rgba(0, 136, 255, 0.2);
+            border: 1px solid #0088ff;
+            color: #00ffff;
+            border-radius: 5px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        /* 图表弹窗 */
+        #chart-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+        }
+
+        .modal-content-wrapper {
+            background: linear-gradient(135deg, rgba(10, 20, 40, 0.98), rgba(5, 15, 30, 0.98));
+            border: 2px solid #00ffff;
+            border-radius: 16px;
+            padding: 30px;
+            max-width: 700px;
+            width: 90%;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 0 50px rgba(0, 255, 255, 0.4);
+            position: relative;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            border-bottom: 1px solid rgba(0, 255, 255, 0.3);
+            padding-bottom: 15px;
+        }
+
+        .modal-title {
+            font-size: 24px;
+            color: #00ffff;
+            margin: 0;
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+        }
+
+        .close-btn {
+            background: none;
+            border: 2px solid #ff4444;
+            color: #ff4444;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            font-size: 20px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .close-btn:hover {
+            background: #ff4444;
+            color: #fff;
+            transform: rotate(90deg);
+        }
+
+        .modal-content {
+            color: #ccc;
+        }
+
+        .chart-container {
+            width: 100%;
+            height: 350px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            border: 1px solid rgba(0, 255, 255, 0.2);
+            margin-bottom: 20px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        #population-chart {
+            width: 100%;
+            height: 100%;
+        }
+
+        .chart-info {
+            text-align: center;
+            color: #888;
+            font-size: 13px;
+            font-style: italic;
+        }
+
+        /* 图例 */
+        .legend {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(10, 20, 40, 0.9);
+            border: 1px solid #00ffff;
+            border-radius: 10px;
+            padding: 15px;
+            z-index: 30;
+            backdrop-filter: blur(5px);
+        }
+
+        .legend h4 {
+            margin: 0 0 10px 0;
+            color: #00ffff;
+            font-size: 14px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 5px 0;
+            font-size: 12px;
+            color: #ccc;
+        }
+
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 3px;
+        }
+
+        .legend-color.low {
+            background: #00ffff;
+            box-shadow: 0 0 8px #00ffff;
+        }
+
+        .legend-color.mid {
+            background: #ffaa00;
+            box-shadow: 0 0 8px #ffaa00;
+        }
+
+        .legend-color.high {
+            background: #ff0000;
+            box-shadow: 0 0 8px #ff0000;
+        }
+
+        /* 标题 */
+        .main-title {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 30;
+        }
+
+        .main-title h1 {
+            color: #00ffff;
+            font-size: 24px;
+            margin: 0;
+            text-shadow: 0 0 20px rgba(0, 255, 255, 0.6);
+        }
+
+        .main-title p {
+            color: #888;
+            font-size: 13px;
+            margin: 5px 0 0 0;
+        }
+
+        /* 响应式 */
+        @media (max-width: 768px) {
+            #timeline-container {
+                flex-direction: column;
+                padding: 15px;
+                bottom: 10px;
+            }
+
+            #time-slider {
+                width: 280px;
+            }
+
+            .slider-labels {
+                width: 280px;
+            }
+
+            .modal-content-wrapper {
+                padding: 20px;
+            }
+
+            .legend {
+                top: 80px;
+                right: 10px;
+                padding: 10px;
+            }
+        }
+    </style>
+
+    <!-- 引入 Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <!-- 加载提示 -->
+    <div id="loading">正在初始化 3D 场景...</div>
+
+    <!-- 主标题 -->
+    <div class="main-title">
+        <h1>🌍 全球城市人口演化 (1975-2025)</h1>
+        <p>拖动时间轴或点击播放查看50年人口变化</p>
+    </div>
+
+    <!-- 图例 -->
+    <div class="legend">
+        <h4>人口规模（万人）</h4>
+        <div class="legend-item">
+            <div class="legend-color low"></div>
+            <span>&lt; 2000</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color mid"></div>
+            <span>2000 - 3000</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color high"></div>
+            <span>&gt; 3000</span>
+        </div>
+    </div>
+
+    <!-- Tooltip -->
+    <div id="tooltip"></div>
+
+    <!-- 时间轴控制 -->
+    <div id="timeline-container">
+        <div id="year-display">1975</div>
+        
+        <button id="play-btn">▶ 播放</button>
+        
+        <div class="slider-container">
+            <input type="range" id="time-slider" min="1975" max="2025" value="1975" step="1">
+            <div class="slider-labels">
+                <span>1975</span>
+                <span>1985</span>
+                <span>1995</span>
+                <span>2005</span>
+                <span>2015</span>
+                <span>2025</span>
+            </div>
+        </div>
+        
+        <div class="speed-control">
+            <label>播放速度</label>
+            <select id="speed-control">
+                <option value="500">慢速</option>
+                <option value="200" selected>正常</option>
+                <option value="100">快速</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- 图表弹窗 -->
+    <div id="chart-modal">
+        <div class="modal-content-wrapper">
+            <div class="modal-header">
+                <h2 class="modal-title">人口历史趋势</h2>
+                <button class="close-btn">&times;</button>
+            </div>
+            <div class="modal-content">
+                <div class="chart-container">
+                    <canvas id="population-chart"></canvas>
+                </div>
+                <div class="chart-info">
+                    <p>数据来源：联合国世界城市化前景报告</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 主应用脚本 -->
+    <script type="module">
+        import { App } from './js/App.js';
+
+        // 初始化应用
+        const app = new App();
+
+        // 页面卸载时清理资源
+        window.addEventListener('beforeunload', () => {
+            app.dispose();
+        });
+    </script>
+</body>
+</html>
