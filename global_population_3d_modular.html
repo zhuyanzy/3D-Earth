@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 全球主要城市人口可视化 - 时间轴演化 (Three.js)</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            overflow: hidden; 
+            background-color: #000; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+        }
+        canvas { display: block; }
+        
+        #tooltip {
+            position: absolute;
+            background: rgba(10, 20, 40, 0.95);
+            border: 1px solid #00ffff;
+            color: #fff;
+            padding: 12px 16px;
+            border-radius: 8px;
+            pointer-events: none;
+            display: none;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.4);
+            font-size: 14px;
+            z-index: 100;
+            backdrop-filter: blur(8px);
+            transform: translate(-50%, -120%);
+            min-width: 200px;
+        }
+        #tooltip h3 { margin: 0 0 8px 0; font-size: 16px; color: #00ffff; border-bottom: 1px solid rgba(0,255,255,0.3); padding-bottom: 5px; }
+        #tooltip p { margin: 4px 0; color: #ccc; }
+        #tooltip .population { color: #ffaa00; font-weight: bold; font-size: 15px; }
+        #tooltip .flag { font-size: 24px; margin-right: 8px; }
+        
+        #loading {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: white; font-size: 20px; pointer-events: none; transition: opacity 0.5s;
+            z-index: 200;
+        }
+        
+        #time-control {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(10, 20, 40, 0.9);
+            border: 1px solid rgba(0, 255, 255, 0.5);
+            border-radius: 12px;
+            padding: 20px 30px;
+            z-index: 50;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.2);
+        }
+        
+        #time-control .year-display {
+            text-align: center;
+            color: #00ffff;
+            font-size: 32px;
+            font-weight: bold;
+            margin-bottom: 15px;
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+        }
+        
+        #time-control .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        #time-control input[type="range"] {
+            -webkit-appearance: none;
+            width: 400px;
+            height: 8px;
+            background: linear-gradient(to right, #00ffff, #ff6600);
+            border-radius: 4px;
+            outline: none;
+            cursor: pointer;
+        }
+        
+        #time-control input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 24px;
+            height: 24px;
+            background: #fff;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(0, 255, 255, 0.8);
+        }
+        
+        #time-control .play-btn {
+            background: linear-gradient(135deg, #00ffff, #0088ff);
+            border: none;
+            color: #000;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+        
+        #time-control .play-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.6);
+        }
+        
+        #time-control .speed-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 12px;
+            justify-content: center;
+        }
+        
+        #time-control .speed-control label {
+            color: #aaa;
+            font-size: 12px;
+        }
+        
+        #time-control .speed-control select {
+            background: rgba(0, 255, 255, 0.1);
+            border: 1px solid rgba(0, 255, 255, 0.5);
+            color: #00ffff;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        
+        #history-modal {
+            position: absolute;
+            display: none;
+            background: rgba(10, 20, 40, 0.95);
+            border: 1px solid #00ffff;
+            border-radius: 12px;
+            padding: 20px;
+            z-index: 150;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.3);
+            min-width: 400px;
+        }
+        
+        #history-modal .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            border-bottom: 1px solid rgba(0, 255, 255, 0.3);
+            padding-bottom: 10px;
+        }
+        
+        #history-modal .modal-header h3 {
+            color: #00ffff;
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        #history-modal .modal-header .flag-large {
+            font-size: 28px;
+        }
+        
+        #history-modal .close-btn {
+            background: none;
+            border: none;
+            color: #fff;
+            font-size: 24px;
+            cursor: pointer;
+            opacity: 0.7;
+            transition: opacity 0.3s;
+        }
+        
+        #history-modal .close-btn:hover {
+            opacity: 1;
+        }
+        
+        #history-modal .chart-container {
+            height: 200px;
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-around;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        
+        #history-modal .bar-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        #history-modal .bar {
+            width: 24px;
+            background: linear-gradient(to top, #00ffff, #00ff88);
+            border-radius: 3px 3px 0 0;
+            transition: height 0.5s ease;
+        }
+        
+        #history-modal .bar-label {
+            color: #888;
+            font-size: 10px;
+            transform: rotate(-45deg);
+            transform-origin: center;
+        }
+        
+        #history-modal .bar-value {
+            color: #00ffff;
+            font-size: 10px;
+        }
+        
+        #history-modal .modal-info {
+            margin-top: 15px;
+            color: #ccc;
+            font-size: 13px;
+        }
+        
+        #history-modal .modal-info p {
+            margin: 5px 0;
+        }
+        
+        #history-modal .modal-info .highlight {
+            color: #ffaa00;
+            font-weight: bold;
+        }
+        
+        #info-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(10, 20, 40, 0.8);
+            border: 1px solid rgba(0, 255, 255, 0.3);
+            border-radius: 8px;
+            padding: 15px;
+            color: #fff;
+            font-size: 12px;
+            z-index: 50;
+        }
+        
+        #info-panel h4 {
+            color: #00ffff;
+            margin-bottom: 8px;
+        }
+        
+        #info-panel p {
+            color: #aaa;
+            margin: 3px 0;
+        }
+        
+        #stats-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(10, 20, 40, 0.8);
+            border: 1px solid rgba(0, 255, 255, 0.3);
+            border-radius: 8px;
+            padding: 15px;
+            color: #fff;
+            font-size: 12px;
+            z-index: 50;
+        }
+        
+        #stats-panel h4 {
+            color: #00ffff;
+            margin-bottom: 8px;
+        }
+        
+        #stats-panel .stat-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+            color: #ccc;
+        }
+        
+        #stats-panel .stat-value {
+            color: #ffaa00;
+            font-weight: bold;
+        }
+        
+        .flag-label {
+            color: white;
+            font-size: 24px;
+            text-shadow: 0 0 5px rgba(0,0,0,0.8);
+            pointer-events: auto;
+            cursor: pointer;
+            transition: transform 0.2s;
+            user-select: none;
+        }
+        
+        .flag-label:hover {
+            transform: scale(1.3);
+        }
+    </style>
+    
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="loading">正在初始化 3D 场景...</div>
+    <div id="tooltip"></div>
+    
+    <div id="info-panel">
+        <h4>操作说明</h4>
+        <p>🖱️ 拖拽旋转地球</p>
+        <p>🔍 滚轮缩放</p>
+        <p>👆 点击国旗查看历史数据</p>
+        <p>⏱️ 底部滑块切换年份</p>
+    </div>
+    
+    <div id="stats-panel">
+        <h4>📊 当前年份统计</h4>
+        <div class="stat-item">
+            <span>年份:</span>
+            <span class="stat-value" id="stat-year">2025</span>
+        </div>
+        <div class="stat-item">
+            <span>最大人口:</span>
+            <span class="stat-value" id="stat-max">-</span>
+        </div>
+        <div class="stat-item">
+            <span>城市:</span>
+            <span class="stat-value" id="stat-city">-</span>
+        </div>
+        <div class="stat-item">
+            <span>总人口:</span>
+            <span class="stat-value" id="stat-total">-</span>
+        </div>
+    </div>
+    
+    <div id="time-control">
+        <div class="year-display" id="year-display">2025</div>
+        <div class="slider-container">
+            <button class="play-btn" id="play-btn">▶ 播放</button>
+            <input type="range" id="time-slider" min="1975" max="2025" value="2025" step="5">
+        </div>
+        <div class="speed-control">
+            <label>播放速度:</label>
+            <select id="speed-select">
+                <option value="2000">慢速</option>
+                <option value="1000" selected>正常</option>
+                <option value="500">快速</option>
+            </select>
+        </div>
+    </div>
+    
+    <div id="history-modal">
+        <div class="modal-header">
+            <h3><span class="flag-large" id="modal-flag"></span><span id="modal-title">城市人口历史变化</span></h3>
+            <button class="close-btn" id="modal-close">&times;</button>
+        </div>
+        <div class="chart-container" id="chart-container"></div>
+        <div class="modal-info" id="modal-info"></div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+        const CONFIG = {
+            earthRadius: 100,
+            barHeightScale: 0.018,
+            minBarHeight: 0.5,
+            flagSize: 10,
+            colors: {
+                ocean: 0x0a1a2f,
+                land: 0x1a3a5c,
+                lowPop: 0x00ffff,
+                midPop: 0xffaa00,
+                highPop: 0xff0000,
+                atmosphere: 0x0088ff
+            },
+            startYear: 1975,
+            endYear: 2025,
+            yearStep: 5
+        };
+
+        const COUNTRY_FLAGS = {
+            "印度尼西亚": "🇮🇩",
+            "孟加拉国": "🇧🇩",
+            "日本": "🇯🇵",
+            "印度": "🇮🇳",
+            "中国": "🇨🇳",
+            "埃及": "🇪🇬",
+            "菲律宾": "🇵🇭",
+            "巴西": "🇧🇷",
+            "墨西哥": "🇲🇽",
+            "巴基斯坦": "🇵🇰",
+            "土耳其": "🇹🇷",
+            "刚果金": "🇨🇩",
+            "尼日利亚": "🇳🇬",
+            "阿根廷": "🇦🇷"
+        };
+
+        const cityHistoricalData = {
+            "雅加达": { country: "印度尼西亚", lat: -6.2088, lon: 106.8456, 
+                population: { 1975: 480, 1980: 650, 1985: 880, 1990: 1150, 1995: 1520, 2000: 1940, 2005: 2380, 2010: 2850, 2015: 3350, 2020: 3780, 2025: 4190 }},
+            "达卡": { country: "孟加拉国", lat: 23.8103, lon: 90.4125,
+                population: { 1975: 220, 1980: 340, 1985: 500, 1990: 720, 1995: 1000, 2000: 1350, 2005: 1750, 2010: 2200, 2015: 2750, 2020: 3200, 2025: 3660 }},
+            "东京": { country: "日本", lat: 35.6762, lon: 139.6503,
+                population: { 1975: 2640, 1980: 2780, 1985: 2900, 1990: 3020, 1995: 3120, 2000: 3200, 2005: 3280, 2010: 3340, 2015: 3360, 2020: 3350, 2025: 3340 }},
+            "新德里": { country: "印度", lat: 28.6139, lon: 77.2090,
+                population: { 1975: 440, 1980: 600, 1985: 820, 1990: 1100, 1995: 1450, 2000: 1850, 2005: 2250, 2010: 2600, 2015: 2850, 2020: 2950, 2025: 3020 }},
+            "上海": { country: "中国", lat: 31.2304, lon: 121.4737,
+                population: { 1975: 1120, 1980: 1280, 1985: 1450, 1990: 1680, 1995: 1900, 2000: 2150, 2005: 2400, 2010: 2650, 2015: 2820, 2020: 2900, 2025: 2960 }},
+            "广州": { country: "中国", lat: 23.1291, lon: 113.2644,
+                population: { 1975: 350, 1980: 480, 1985: 650, 1990: 880, 1995: 1150, 2000: 1480, 2005: 1850, 2010: 2200, 2015: 2500, 2020: 2680, 2025: 2760 }},
+            "开罗": { country: "埃及", lat: 30.0444, lon: 31.2357,
+                population: { 1975: 580, 1980: 750, 1985: 950, 1990: 1200, 1995: 1480, 2000: 1780, 2005: 2050, 2010: 2280, 2015: 2420, 2020: 2510, 2025: 2560 }},
+            "马尼拉": { country: "菲律宾", lat: 14.5995, lon: 120.9842,
+                population: { 1975: 520, 1980: 680, 1985: 880, 1990: 1120, 1995: 1380, 2000: 1650, 2005: 1920, 2010: 2180, 2015: 2350, 2020: 2430, 2025: 2470 }},
+            "孟买": { country: "印度", lat: 19.0760, lon: 72.8777,
+                population: { 1975: 720, 1980: 880, 1985: 1050, 1990: 1280, 1995: 1520, 2000: 1780, 2005: 1980, 2010: 2120, 2015: 2220, 2020: 2280, 2025: 2300 }},
+            "圣保罗": { country: "巴西", lat: -23.5505, lon: -46.6333,
+                population: { 1975: 980, 1980: 1180, 1985: 1380, 1990: 1580, 1995: 1780, 2000: 1950, 2005: 2080, 2010: 2180, 2015: 2250, 2020: 2280, 2025: 2299 }},
+            "墨西哥城": { country: "墨西哥", lat: 19.4326, lon: -99.1332,
+                population: { 1975: 1080, 1980: 1320, 1985: 1550, 1990: 1750, 1995: 1920, 2000: 2050, 2005: 2150, 2010: 2220, 2015: 2260, 2020: 2270, 2025: 2275 }},
+            "北京": { country: "中国", lat: 39.9042, lon: 116.4074,
+                population: { 1975: 850, 1980: 980, 1985: 1120, 1990: 1280, 1995: 1480, 2000: 1720, 2005: 1920, 2010: 2080, 2015: 2180, 2020: 2230, 2025: 2260 }},
+            "大阪": { country: "日本", lat: 34.6937, lon: 135.5023,
+                population: { 1975: 1980, 1980: 2050, 1985: 2100, 1990: 2120, 1995: 2120, 2000: 2080, 2005: 2020, 2010: 1960, 2015: 1920, 2020: 1900, 2025: 1892 }},
+            "重庆": { country: "中国", lat: 29.4316, lon: 106.9123,
+                population: { 1975: 280, 1980: 380, 1985: 520, 1990: 720, 1995: 980, 2000: 1280, 2005: 1520, 2010: 1680, 2015: 1780, 2020: 1810, 2025: 1817 }},
+            "卡拉奇": { country: "巴基斯坦", lat: 24.8607, lon: 67.0011,
+                population: { 1975: 380, 1980: 520, 1985: 680, 1990: 880, 1995: 1100, 2000: 1320, 2005: 1500, 2010: 1650, 2015: 1720, 2020: 1760, 2025: 1780 }},
+            "伊斯坦布尔": { country: "土耳其", lat: 41.0082, lon: 28.9784,
+                population: { 1975: 390, 1980: 520, 1985: 680, 1990: 880, 1995: 1080, 2000: 1280, 2005: 1420, 2010: 1520, 2015: 1580, 2020: 1600, 2025: 1600 }},
+            "金沙萨": { country: "刚果金", lat: -4.4419, lon: 15.2663,
+                population: { 1975: 180, 1980: 260, 1985: 360, 1990: 500, 1995: 680, 2000: 900, 2005: 1120, 2010: 1320, 2015: 1450, 2020: 1520, 2025: 1560 }},
+            "拉各斯": { country: "尼日利亚", lat: 6.5244, lon: 3.3792,
+                population: { 1975: 180, 1980: 280, 1985: 420, 1990: 600, 1995: 820, 2000: 1050, 2005: 1250, 2010: 1380, 2015: 1480, 2020: 1520, 2025: 1540 }},
+            "布宜诺斯艾利斯": { country: "阿根廷", lat: -34.6037, lon: -58.3816,
+                population: { 1975: 880, 1980: 980, 1985: 1080, 1990: 1180, 1995: 1280, 2000: 1380, 2005: 1450, 2010: 1500, 2015: 1520, 2020: 1525, 2025: 1530 }},
+            "加尔各答": { country: "印度", lat: 22.5726, lon: 88.3639,
+                population: { 1975: 780, 1980: 880, 1985: 980, 1990: 1080, 1995: 1180, 2000: 1280, 2005: 1380, 2010: 1450, 2015: 1490, 2020: 1500, 2025: 1510 }}
+        };
+
+        class Earth3D {
+            constructor(container) {
+                this.container = container || document.body;
+                this.scene = null;
+                this.camera = null;
+                this.renderer = null;
+                this.labelRenderer = null;
+                this.controls = null;
+                this.lights = [];
+                this.animationCallbacks = [];
+                this.clock = new THREE.Clock();
+                
+                this._initScene();
+                this._initCamera();
+                this._initRenderer();
+                this._initLabelRenderer();
+                this._initControls();
+                this._initLights();
+                this._initResizeHandler();
+            }
+            
+            _initScene() {
+                this.scene = new THREE.Scene();
+                this.scene.fog = new THREE.FogExp2(0x000000, 0.002);
+            }
+            
+            _initCamera() {
+                this.camera = new THREE.PerspectiveCamera(
+                    45, 
+                    window.innerWidth / window.innerHeight, 
+                    0.1, 
+                    1000
+                );
+                this.camera.position.set(0, 0, 280);
+            }
+            
+            _initRenderer() {
+                this.renderer = new THREE.WebGLRenderer({ 
+                    antialias: true, 
+                    alpha: true 
+                });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setPixelRatio(window.devicePixelRatio);
+                this.container.appendChild(this.renderer.domElement);
+            }
+            
+            _initLabelRenderer() {
+                this.labelRenderer = new CSS2DRenderer();
+                this.labelRenderer.setSize(window.innerWidth, window.innerHeight);
+                this.labelRenderer.domElement.style.position = 'absolute';
+                this.labelRenderer.domElement.style.top = '0px';
+                this.labelRenderer.domElement.style.pointerEvents = 'none';
+                this.container.appendChild(this.labelRenderer.domElement);
+            }
+            
+            _initControls() {
+                this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+                this.controls.enableDamping = true;
+                this.controls.dampingFactor = 0.05;
+                this.controls.minDistance = 120;
+                this.controls.maxDistance = 500;
+                this.controls.autoRotate = true;
+                this.controls.autoRotateSpeed = 0.5;
+            }
+            
+            _initLights() {
+                const ambientLight = new THREE.AmbientLight(0x404040, 2);
+                this.scene.add(ambientLight);
+                this.lights.push(ambientLight);
+                
+                const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+                dirLight.position.set(100, 50, 100);
+                this.scene.add(dirLight);
+                this.lights.push(dirLight);
+                
+                const pointLight = new THREE.PointLight(0x0088ff, 1.5, 300);
+                pointLight.position.set(0, 0, 0);
+                this.scene.add(pointLight);
+                this.lights.push(pointLight);
+            }
+            
+            _initResizeHandler() {
+                window.addEventListener('resize', () => this._onResize());
+            }
+            
+            _onResize() {
+                this.camera.aspect = window.innerWidth / window.innerHeight;
+                this.camera.updateProjectionMatrix();
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.labelRenderer.setSize(window.innerWidth, window.innerHeight);
+            }
+            
+            addUpdateCallback(callback) {
+                this.animationCallbacks.push(callback);
+            }
+            
+            removeUpdateCallback(callback) {
+                const index = this.animationCallbacks.indexOf(callback);
+                if (index > -1) {
+                    this.animationCallbacks.splice(index, 1);
+                }
+            }
+            
+            render() {
+                const delta = this.clock.getDelta();
+                this.controls.update();
+                this.animationCallbacks.forEach(callback => callback(delta));
+                this.renderer.render(this.scene, this.camera);
+                this.labelRenderer.render(this.scene, this.camera);
+            }
+            
+            getScene() { return this.scene; }
+            getCamera() { return this.camera; }
+            getRenderer() { return this.renderer; }
+            getLabelRenderer() { return this.labelRenderer; }
+            getControls() { return this.controls; }
+        }
+
+        class Globe {
+            constructor(config) {
+                this.config = config;
+                this.earthMesh = null;
+                this.atmosphereMesh = null;
+                this.earthGroup = new THREE.Group();
+                
+                this._createEarth();
+                this._createAtmosphere();
+            }
+            
+            _createEarth() {
+                const geometry = new THREE.SphereGeometry(this.config.earthRadius, 64, 64);
+                
+                const vertexShader = `
+                    varying vec2 vUv;
+                    varying vec3 vNormal;
+                    varying vec3 vPosition;
+                    void main() {
+                        vUv = uv;
+                        vNormal = normalize(normalMatrix * normal);
+                        vPosition = position;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `;
+                
+                const fragmentShader = `
+                    varying vec2 vUv;
+                    varying vec3 vNormal;
+                    
+                    float random(vec2 st) {
+                        return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
+                    }
+                    
+                    float noise(vec2 st) {
+                        vec2 i = floor(st);
+                        vec2 f = fract(st);
+                        float a = random(i);
+                        float b = random(i + vec2(1.0, 0.0));
+                        float c = random(i + vec2(0.0, 1.0));
+                        float d = random(i + vec2(1.0, 1.0));
+                        vec2 u = f*f*(3.0-2.0*f);
+                        return mix(a, b, u.x) + (c - a)* u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+                    }
+                    
+                    void main() {
+                        float n = noise(vUv * 4.0);
+                        n += 0.5 * noise(vUv * 8.0);
+                        n += 0.25 * noise(vUv * 16.0);
+                        n = smoothstep(0.4, 0.6, n);
+                        
+                        vec3 oceanColor = vec3(0.04, 0.1, 0.18);
+                        vec3 landColor = vec3(0.1, 0.25, 0.15);
+                        
+                        vec3 finalColor = mix(oceanColor, landColor, n);
+                        
+                        float intensity = pow(0.6 - dot(vNormal, vec3(0, 0, 1)), 2.0);
+                        finalColor += vec3(0.0, 0.3, 0.5) * intensity;
+
+                        gl_FragColor = vec4(finalColor, 1.0);
+                    }
+                `;
+                
+                const material = new THREE.ShaderMaterial({
+                    vertexShader,
+                    fragmentShader
+                });
+                
+                this.earthMesh = new THREE.Mesh(geometry, material);
+                this.earthGroup.add(this.earthMesh);
+            }
+            
+            _createAtmosphere() {
+                const geometry = new THREE.SphereGeometry(this.config.earthRadius * 1.02, 64, 64);
+                
+                const vertexShader = `
+                    varying vec3 vNormal;
+                    void main() {
+                        vNormal = normalize(normalMatrix * normal);
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `;
+                
+                const fragmentShader = `
+                    varying vec3 vNormal;
+                    void main() {
+                        float intensity = pow(0.7 - dot(vNormal, vec3(0, 0, 1)), 3.0);
+                        gl_FragColor = vec4(0.0, 0.5, 1.0, 1.0) * intensity;
+                    }
+                `;
+                
+                const material = new THREE.ShaderMaterial({
+                    vertexShader,
+                    fragmentShader,
+                    blending: THREE.AdditiveBlending,
+                    side: THREE.BackSide,
+                    transparent: true
+                });
+                
+                this.atmosphereMesh = new THREE.Mesh(geometry, material);
+                this.earthGroup.add(this.atmosphereMesh);
+            }
+            
+            addTo(scene) {
+                scene.add(this.earthGroup);
+            }
+            
+            getEarthMesh() { return this.earthMesh; }
+            getAtmosphereMesh() { return this.atmosphereMesh; }
+            getGroup() { return this.earthGroup; }
+        }
+
+        class DataLayer {
+            constructor(config, historicalData, countryFlags) {
+                this.config = config;
+                this.historicalData = historicalData;
+                this.countryFlags = countryFlags;
+                this.barsGroup = new THREE.Group();
+                this.flagsGroup = new THREE.Group();
+                this.barMeshes = [];
+                this.flagLabels = [];
+                this.currentYear = config.endYear;
+                this.targetHeights = new Map();
+                this.currentHeights = new Map();
+                this.animationSpeed = 0.1;
+                
+                this._createDataPoints();
+            }
+            
+            latLonToVector3(lat, lon, radius) {
+                const phi = (90 - lat) * (Math.PI / 180);
+                const theta = (lon + 180) * (Math.PI / 180);
+                
+                const x = -(radius * Math.sin(phi) * Math.cos(theta));
+                const z = (radius * Math.sin(phi) * Math.sin(theta));
+                const y = (radius * Math.cos(phi));
+                
+                return new THREE.Vector3(x, y, z);
+            }
+            
+            _createFlagLabel(cityName, data) {
+                const flag = this.countryFlags[data.country] || '🏳';
+                
+                const div = document.createElement('div');
+                div.className = 'flag-label';
+                div.textContent = flag;
+                div.dataset.cityName = cityName;
+                div.dataset.country = data.country;
+                
+                const label = new CSS2DObject(div);
+                
+                const population = data.population[this.currentYear] || 0;
+                const height = Math.max(this.config.minBarHeight, population * this.config.barHeightScale);
+                
+                const basePos = this.latLonToVector3(data.lat, data.lon, this.config.earthRadius);
+                const direction = basePos.clone().normalize();
+                const flagPos = basePos.clone().add(direction.multiplyScalar(height + 5));
+                label.position.copy(flagPos);
+                
+                label.userData = {
+                    isFlag: true,
+                    name: cityName,
+                    country: data.country,
+                    lat: data.lat,
+                    lon: data.lon,
+                    populationData: data.population,
+                    currentPopulation: population,
+                    basePosition: basePos.clone(),
+                    element: div
+                };
+                
+                return label;
+            }
+            
+            _createBar(cityName, data) {
+                const population = data.population[this.currentYear] || 0;
+                const pos = this.latLonToVector3(data.lat, data.lon, this.config.earthRadius);
+                const height = Math.max(this.config.minBarHeight, population * this.config.barHeightScale);
+                
+                const colorHex = this._getColorByPopulation(population);
+                
+                const geometry = new THREE.CylinderGeometry(0.5, 0.8, height, 16);
+                geometry.translate(0, height / 2, 0);
+                
+                const material = new THREE.MeshPhongMaterial({
+                    color: colorHex,
+                    emissive: colorHex,
+                    emissiveIntensity: 0.5,
+                    shininess: 100,
+                    transparent: true,
+                    opacity: 0.9
+                });
+                
+                const bar = new THREE.Mesh(geometry, material);
+                bar.position.copy(pos);
+                bar.lookAt(new THREE.Vector3(0, 0, 0));
+                bar.rotateX(Math.PI / 2);
+                
+                bar.userData = {
+                    isCity: true,
+                    name: cityName,
+                    country: data.country,
+                    lat: data.lat,
+                    lon: data.lon,
+                    populationData: data.population,
+                    currentPopulation: population,
+                    originalColor: colorHex,
+                    currentHeight: height,
+                    basePosition: pos.clone()
+                };
+                
+                this.targetHeights.set(cityName, height);
+                this.currentHeights.set(cityName, height);
+                
+                return bar;
+            }
+            
+            _createDataPoints() {
+                Object.entries(this.historicalData).forEach(([cityName, data]) => {
+                    const bar = this._createBar(cityName, data);
+                    this.barsGroup.add(bar);
+                    this.barMeshes.push(bar);
+                    
+                    const flag = this._createFlagLabel(cityName, data);
+                    this.flagsGroup.add(flag);
+                    this.flagLabels.push(flag);
+                });
+            }
+            
+            _getColorByPopulation(population) {
+                if (population < 1500) return this.config.colors.lowPop;
+                if (population < 2500) return this.config.colors.midPop;
+                return this.config.colors.highPop;
+            }
+            
+            updateYear(year, immediate = false) {
+                this.currentYear = year;
+                
+                this.barMeshes.forEach(bar => {
+                    const data = bar.userData;
+                    const population = data.populationData[year] || 0;
+                    const newHeight = Math.max(this.config.minBarHeight, population * this.config.barHeightScale);
+                    const newColor = this._getColorByPopulation(population);
+                    
+                    this.targetHeights.set(data.name, newHeight);
+                    
+                    if (immediate) {
+                        this._updateBarGeometry(bar, newHeight, newColor, population);
+                        this.currentHeights.set(data.name, newHeight);
+                    }
+                    
+                    data.currentPopulation = population;
+                    data.originalColor = newColor;
+                });
+                
+                this._updateStats();
+            }
+            
+            _updateBarGeometry(bar, height, colorHex, population) {
+                bar.geometry.dispose();
+                bar.geometry = new THREE.CylinderGeometry(0.5, 0.8, height, 16);
+                bar.geometry.translate(0, height / 2, 0);
+                
+                bar.material.color.setHex(colorHex);
+                bar.material.emissive.setHex(colorHex);
+                
+                bar.userData.currentHeight = height;
+                bar.userData.currentPopulation = population;
+            }
+            
+            _updateStats() {
+                let maxPop = 0;
+                let maxCity = '';
+                let totalPop = 0;
+                
+                this.barMeshes.forEach(bar => {
+                    const pop = bar.userData.currentPopulation;
+                    totalPop += pop;
+                    if (pop > maxPop) {
+                        maxPop = pop;
+                        maxCity = bar.userData.name;
+                    }
+                });
+                
+                document.getElementById('stat-year').textContent = this.currentYear;
+                document.getElementById('stat-max').textContent = maxPop + ' 万';
+                document.getElementById('stat-city').textContent = maxCity;
+                document.getElementById('stat-total').textContent = totalPop + ' 万';
+            }
+            
+            updateAnimation() {
+                this.barMeshes.forEach(bar => {
+                    const cityName = bar.userData.name;
+                    const targetHeight = this.targetHeights.get(cityName);
+                    const currentHeight = this.currentHeights.get(cityName);
+                    
+                    if (Math.abs(targetHeight - currentHeight) > 0.01) {
+                        const newHeight = currentHeight + (targetHeight - currentHeight) * this.animationSpeed;
+                        const colorHex = this._getColorByPopulation(bar.userData.currentPopulation);
+                        
+                        this._updateBarGeometry(bar, newHeight, colorHex, bar.userData.currentPopulation);
+                        this.currentHeights.set(cityName, newHeight);
+                        
+                        const direction = bar.userData.basePosition.clone().normalize();
+                        const flagPos = bar.userData.basePosition.clone().add(direction.multiplyScalar(newHeight + 5));
+                        
+                        const flagLabel = this.flagLabels.find(f => f.userData.name === cityName);
+                        if (flagLabel) {
+                            flagLabel.position.copy(flagPos);
+                        }
+                    }
+                });
+            }
+            
+            addTo(scene) {
+                scene.add(this.barsGroup);
+                scene.add(this.flagsGroup);
+            }
+            
+            getBarMeshes() { return this.barMeshes; }
+            getFlagLabels() { return this.flagLabels; }
+            getBarsGroup() { return this.barsGroup; }
+            getCurrentYear() { return this.currentYear; }
+        }
+
+        class UIInteraction {
+            constructor(earth3D, dataLayer, config) {
+                this.earth3D = earth3D;
+                this.dataLayer = dataLayer;
+                this.config = config;
+                
+                this.raycaster = new THREE.Raycaster();
+                this.mouse = new THREE.Vector2();
+                this.hoveredObject = null;
+                this.tooltip = document.getElementById('tooltip');
+                this.historyModal = document.getElementById('history-modal');
+                
+                this._initEventListeners();
+                this._initFlagClickHandlers();
+            }
+            
+            _initEventListeners() {
+                window.addEventListener('mousemove', (e) => this._onMouseMove(e));
+                document.getElementById('modal-close').addEventListener('click', () => this._closeModal());
+            }
+            
+            _initFlagClickHandlers() {
+                document.addEventListener('click', (e) => {
+                    const flagLabel = e.target.closest('.flag-label');
+                    if (flagLabel) {
+                        const cityName = flagLabel.dataset.cityName;
+                        const flagData = this.dataLayer.getFlagLabels().find(f => f.userData.name === cityName);
+                        if (flagData) {
+                            this._showHistoryModal(flagData.userData);
+                        }
+                    }
+                });
+                
+                document.addEventListener('mouseover', (e) => {
+                    const flagLabel = e.target.closest('.flag-label');
+                    if (flagLabel) {
+                        const cityName = flagLabel.dataset.cityName;
+                        const flagData = this.dataLayer.getFlagLabels().find(f => f.userData.name === cityName);
+                        if (flagData) {
+                            const data = flagData.userData;
+                            const flag = COUNTRY_FLAGS[data.country] || '🏳';
+                            this.tooltip.innerHTML = `
+                                <h3><span class="flag">${flag}</span>${data.name}</h3>
+                                <p>国家: ${data.country}</p>
+                                <p class="population">人口: ${data.currentPopulation} 万</p>
+                                <p style="color: #888; font-size: 12px;">点击查看历史数据</p>
+                            `;
+                            this.tooltip.style.display = 'block';
+                            this.tooltip.style.left = e.clientX + 'px';
+                            this.tooltip.style.top = e.clientY + 'px';
+                        }
+                    }
+                });
+                
+                document.addEventListener('mouseout', (e) => {
+                    const flagLabel = e.target.closest('.flag-label');
+                    if (flagLabel) {
+                        this.tooltip.style.display = 'none';
+                    }
+                });
+            }
+            
+            _onMouseMove(event) {
+                this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+                this.mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+                
+                if (this.hoveredObject) {
+                    this.tooltip.style.left = event.clientX + 'px';
+                    this.tooltip.style.top = event.clientY + 'px';
+                }
+            }
+            
+            _showHistoryModal(userData) {
+                const modal = this.historyModal;
+                const title = document.getElementById('modal-title');
+                const modalFlag = document.getElementById('modal-flag');
+                const chartContainer = document.getElementById('chart-container');
+                const modalInfo = document.getElementById('modal-info');
+                
+                const flag = COUNTRY_FLAGS[userData.country] || '🏳';
+                modalFlag.textContent = flag;
+                title.textContent = `${userData.name} - 人口历史变化`;
+                
+                chartContainer.innerHTML = '';
+                
+                const years = Object.keys(userData.populationData).map(Number).sort((a, b) => a - b);
+                const populations = years.map(y => userData.populationData[y]);
+                const maxPop = Math.max(...populations);
+                
+                years.forEach((year) => {
+                    const pop = userData.populationData[year];
+                    const barHeight = (pop / maxPop) * 150;
+                    
+                    const barItem = document.createElement('div');
+                    barItem.className = 'bar-item';
+                    
+                    const barValue = document.createElement('div');
+                    barValue.className = 'bar-value';
+                    barValue.textContent = pop;
+                    
+                    const bar = document.createElement('div');
+                    bar.className = 'bar';
+                    bar.style.height = `${barHeight}px`;
+                    
+                    if (year === this.dataLayer.getCurrentYear()) {
+                        bar.style.background = 'linear-gradient(to top, #ff6600, #ffaa00)';
+                        bar.style.boxShadow = '0 0 10px rgba(255, 170, 0, 0.5)';
+                    }
+                    
+                    const barLabel = document.createElement('div');
+                    barLabel.className = 'bar-label';
+                    barLabel.textContent = year;
+                    
+                    barItem.appendChild(barValue);
+                    barItem.appendChild(bar);
+                    barItem.appendChild(barLabel);
+                    chartContainer.appendChild(barItem);
+                });
+                
+                const firstYear = years[0];
+                const lastYear = years[years.length - 1];
+                const firstPop = userData.populationData[firstYear];
+                const lastPop = userData.populationData[lastYear];
+                const growth = ((lastPop - firstPop) / firstPop * 100).toFixed(1);
+                const growthColor = growth > 0 ? '#00ff88' : '#ff4444';
+                
+                modalInfo.innerHTML = `
+                    <p>国家: <span class="highlight">${flag} ${userData.country}</span></p>
+                    <p>当前人口: <span class="highlight">${userData.currentPopulation} 万</span></p>
+                    <p>${firstYear}-${lastYear} 增长率: <span class="highlight" style="color: ${growthColor}">${growth > 0 ? '+' : ''}${growth}%</span></p>
+                `;
+                
+                modal.style.display = 'block';
+                modal.style.left = '50%';
+                modal.style.top = '50%';
+                modal.style.transform = 'translate(-50%, -50%)';
+                
+                this.earth3D.getControls().autoRotate = false;
+            }
+            
+            _closeModal() {
+                this.historyModal.style.display = 'none';
+            }
+            
+            update() {
+                this.raycaster.setFromCamera(this.mouse, this.earth3D.getCamera());
+                
+                const barMeshes = this.dataLayer.getBarMeshes();
+                const intersects = this.raycaster.intersectObjects(barMeshes);
+                
+                if (intersects.length > 0) {
+                    const object = intersects[0].object;
+                    
+                    if (this.hoveredObject !== object) {
+                        if (this.hoveredObject && this.hoveredObject.material) {
+                            if (this.hoveredObject.material.emissiveIntensity !== undefined) {
+                                this.hoveredObject.material.emissiveIntensity = 0.5;
+                            }
+                            this.hoveredObject.scale.set(1, 1, 1);
+                        }
+                        
+                        this.hoveredObject = object;
+                        
+                        if (object.material.emissiveIntensity !== undefined) {
+                            object.material.emissiveIntensity = 1.0;
+                        }
+                        object.scale.set(1.3, 1.3, 1.3);
+                        
+                        const data = object.userData;
+                        const flag = COUNTRY_FLAGS[data.country] || '🏳';
+                        this.tooltip.innerHTML = `
+                            <h3><span class="flag">${flag}</span>${data.name}</h3>
+                            <p>国家: ${data.country}</p>
+                            <p class="population">人口: ${data.currentPopulation} 万</p>
+                            <p style="color: #888; font-size: 12px;">点击查看历史数据</p>
+                        `;
+                        this.tooltip.style.display = 'block';
+                        document.body.style.cursor = 'pointer';
+                    }
+                } else {
+                    if (this.hoveredObject && this.hoveredObject.material) {
+                        if (this.hoveredObject.material.emissiveIntensity !== undefined) {
+                            this.hoveredObject.material.emissiveIntensity = 0.5;
+                        }
+                        this.hoveredObject.scale.set(1, 1, 1);
+                        this.hoveredObject = null;
+                    }
+                    
+                    const hoveredFlag = document.querySelector('.flag-label:hover');
+                    if (!hoveredFlag) {
+                        this.tooltip.style.display = 'none';
+                        document.body.style.cursor = 'default';
+                    }
+                }
+            }
+        }
+
+        class TimelineController {
+            constructor(dataLayer, config) {
+                this.dataLayer = dataLayer;
+                this.config = config;
+                this.currentYear = config.endYear;
+                this.isPlaying = false;
+                this.playInterval = null;
+                this.playSpeed = 1000;
+                
+                this.slider = document.getElementById('time-slider');
+                this.yearDisplay = document.getElementById('year-display');
+                this.playBtn = document.getElementById('play-btn');
+                this.speedSelect = document.getElementById('speed-select');
+                
+                this._initEventListeners();
+                this.dataLayer._updateStats();
+            }
+            
+            _initEventListeners() {
+                this.slider.addEventListener('input', (e) => {
+                    this.setYear(parseInt(e.target.value));
+                });
+                
+                this.playBtn.addEventListener('click', () => this.togglePlay());
+                
+                this.speedSelect.addEventListener('change', (e) => {
+                    this.playSpeed = parseInt(e.target.value);
+                    if (this.isPlaying) {
+                        this.stopPlay();
+                        this.startPlay();
+                    }
+                });
+            }
+            
+            setYear(year) {
+                this.currentYear = year;
+                this.yearDisplay.textContent = year;
+                this.slider.value = year;
+                this.dataLayer.updateYear(year);
+            }
+            
+            togglePlay() {
+                if (this.isPlaying) {
+                    this.stopPlay();
+                } else {
+                    this.startPlay();
+                }
+            }
+            
+            startPlay() {
+                this.isPlaying = true;
+                this.playBtn.textContent = '⏸ 暂停';
+                
+                if (this.currentYear >= this.config.endYear) {
+                    this.setYear(this.config.startYear);
+                }
+                
+                this.playInterval = setInterval(() => {
+                    let nextYear = this.currentYear + this.config.yearStep;
+                    
+                    if (nextYear > this.config.endYear) {
+                        this.stopPlay();
+                        return;
+                    }
+                    
+                    this.setYear(nextYear);
+                }, this.playSpeed);
+            }
+            
+            stopPlay() {
+                this.isPlaying = false;
+                this.playBtn.textContent = '▶ 播放';
+                
+                if (this.playInterval) {
+                    clearInterval(this.playInterval);
+                    this.playInterval = null;
+                }
+            }
+            
+            getCurrentYear() { return this.currentYear; }
+        }
+
+        class App {
+            constructor() {
+                this.earth3D = null;
+                this.globe = null;
+                this.dataLayer = null;
+                this.uiInteraction = null;
+                this.timelineController = null;
+                
+                this._init();
+            }
+            
+            _init() {
+                this.earth3D = new Earth3D();
+                
+                this.globe = new Globe(CONFIG);
+                this.globe.addTo(this.earth3D.getScene());
+                
+                this.dataLayer = new DataLayer(CONFIG, cityHistoricalData, COUNTRY_FLAGS);
+                this.dataLayer.addTo(this.earth3D.getScene());
+                
+                this.uiInteraction = new UIInteraction(this.earth3D, this.dataLayer, CONFIG);
+                
+                this.timelineController = new TimelineController(this.dataLayer, CONFIG);
+                
+                document.getElementById('loading').style.opacity = 0;
+                
+                this._animate();
+                
+                console.log('3D 地球可视化系统初始化完成');
+                console.log('模块化架构: Earth3D, Globe, DataLayer, UIInteraction, TimelineController, App');
+            }
+            
+            _animate() {
+                requestAnimationFrame(() => this._animate());
+                
+                this.dataLayer.updateAnimation();
+                this.uiInteraction.update();
+                this.earth3D.render();
+            }
+        }
+
+        const app = new App();
+    </script>
+</body>
+</html>
